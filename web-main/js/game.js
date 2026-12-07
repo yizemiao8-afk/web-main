@@ -31,10 +31,13 @@ for (let i = 0; i < 35; i++) imageManifest["seq" + i] = `assets/menu/seq/${Strin
 
 const BGM = {
   menu: new Audio("assets/bgm/menu.mp3"),
-  cg: new Audio("assets/bgm/cg.mp3"),
-  level: new Audio("assets/bgm/level.mp3"),       // 第一版（轻松日常）：进入游戏画面后循环
+  cg: new Audio("assets/bgm/cg.mp3"),             // 开场 CG → 点灯关卡持续播放，不中断
+  ending: new Audio("assets/bgm/ending.mp3"),     // 长明灯塔 → 团聚 CG → 结束卡持续播放
 };
-BGM.menu.loop = true; BGM.cg.loop = true; BGM.level.loop = true;
+for (const bgm of Object.values(BGM)) {
+  bgm.loop = true;
+  bgm.preload = "auto";
+}
 // 音效：脚步声（行走时循环）
 const SFX = {
   steps: new Audio("assets/sfx/footsteps.mp3"),
@@ -54,19 +57,36 @@ function loadImages() {
   return Promise.all(jobs);
 }
 
-/* ---------- 音频（浏览器自动播放限制：首次交互后解锁） ---------- */
+/* ---------- 音频：加载后立即尝试播放；若浏览器拦截，首次点击 / 按键接管 ---------- */
 let audioUnlocked = false;
+function tryPlayBgm(audio) {
+  const pending = audio.play();
+  if (pending && typeof pending.then === "function") {
+    pending.then(() => { audioUnlocked = true; }).catch(() => {
+      // Chrome 等浏览器可能禁止首次访问时有声自动播放；保留下一次交互自动重试。
+    });
+  }
+}
+function playBgm(audio, target = 1, restart = false) {
+  if (restart) audio.currentTime = 0;
+  audio.volume = target;
+  tryPlayBgm(audio);
+}
 function unlockAudio() {
   if (audioUnlocked) return;
   audioUnlocked = true;
-  if (currentScene && currentScene.bgm) fadeVolume(currentScene.bgm, currentScene.bgmTarget ?? 1, 1.2);
+  if (currentScene && currentScene.bgm) fadeVolume(currentScene.bgm, currentScene.bgmTarget ?? 1, 0.8);
 }
 window.addEventListener("pointerdown", unlockAudio, { once: false });
 window.addEventListener("keydown", unlockAudio, { once: false });
 
 function fadeVolume(audio, target, dur) {
   const start = audio.volume, t0 = performance.now();
-  if (audio.paused) { audio.volume = start; audio.play().catch(() => {}); }
+  if (audio.paused) {
+    if (target === 0) return;
+    audio.volume = start;
+    tryPlayBgm(audio);
+  }
   function step(now) {
     const k = Math.min(1, (now - t0) / (dur * 1000));
     audio.volume = Math.max(0, Math.min(1, start + (target - start) * k));
@@ -445,8 +465,8 @@ const menuScene = {
   fade: 0, fading: false, embers: [],
   enter() {
     showLayer("menu");
-    BGM.menu.volume = audioUnlocked ? 1 : 0;
-    BGM.menu.play().catch(() => {});
+    // 图片加载完成、主菜单出现时立即尝试有声播放，不再等张开手掌。
+    playBgm(BGM.menu, 1, true);
     // 漂浮余烬（复刻 GPUParticles2D：spotlight 纹理，缓慢向右上方漂移）
     this.embers = [];
     for (let i = 0; i < 45; i++) this.embers.push(this.newEmber(true));
@@ -544,10 +564,10 @@ const cgScene = {
     this.hintEl = document.getElementById("cg-hint");
     this.index = 0; this.transitioning = false; this.dissolve = 0;
     this.fadeIn = 0; this.fadeOut = 0; this.panT = 0;
+    BGM.menu.pause();
     BGM.cg.currentTime = 0;
     BGM.cg.volume = 0;
-    BGM.cg.play().catch(() => {});
-    if (audioUnlocked) fadeVolume(BGM.cg, 1, 1.2);
+    fadeVolume(BGM.cg, 1, 1.2);
     this.applyText();
   },
   applyText() {
@@ -558,9 +578,8 @@ const cgScene = {
   },
   next() {
     if (this.transitioning || this.fadeOut > 0) return;
-    if (this.index >= CG_DATA.length - 1) { // 收场：淡出到黑，进第一关
+    if (this.index >= CG_DATA.length - 1) { // 画面淡出到黑；CG 音乐延续到第一关
       this.fadeOut = 0.0001;
-      fadeVolume(BGM.cg, 0, 1.2);
       return;
     }
     this.transitioning = true;
@@ -571,7 +590,7 @@ const cgScene = {
     if (this.fadeIn < 1) this.fadeIn = Math.min(1, this.fadeIn + dt / 1.2);
     if (this.fadeOut > 0) {
       this.fadeOut = Math.min(1, this.fadeOut + dt / 1.2);
-      if (this.fadeOut >= 1) { BGM.cg.pause(); switchScene(levelScene); return; }
+      if (this.fadeOut >= 1) { switchScene(levelScene); return; }
     }
     if (this.transitioning) {
       this.dissolve = Math.min(1, this.dissolve + dt / DISSOLVE_TIME);
@@ -642,7 +661,7 @@ const INTRO_LINES = [
 // 点灯成功后的剧情台词已移至星盘小游戏内（通关独白），主场景只保留开场指引
 
 const levelScene = {
-  bgm: BGM.level,
+  bgm: BGM.cg,
   bgmTarget: 0.7,
   // 玩家状态（对应 player.gd）
   px: 136, py: 495, vx: 0, vy: 0, onFloor: false, faceLeft: false,
@@ -666,10 +685,9 @@ const levelScene = {
     gestureEvt = null;
     gestureMove = 0;
     camLastTime = -1;
-    // 进入游戏画面：循环播放第一版 BGM（轻松日常）
-    BGM.level.currentTime = 0;
-    BGM.level.volume = audioUnlocked ? this.bgmTarget : 0;
-    BGM.level.play().catch(() => {});
+    // 同一首 CG 音乐无缝延续，不重置 currentTime，也不改放 level.mp3。
+    if (BGM.cg.paused) playBgm(BGM.cg, this.bgmTarget);
+    else fadeVolume(BGM.cg, this.bgmTarget, 0.35);
     SFX.steps.pause(); SFX.steps.currentTime = 0;
     this.px = 136; this.py = 495; this.vx = 0; this.vy = 0;
     this.faceLeft = false; this.anim = "idle"; this.animTime = 0;
@@ -1055,6 +1073,8 @@ const REUNION_LINES = [
 ];
 
 const lighthouseScene = {
+  bgm: BGM.ending,
+  bgmTarget: 0.62,
   px: 150, py: 478, sisterX: 845,
   phase: "walk", time: 0, animTime: 0, fadeIn: 0,
   moving: false, faceLeft: false, reunionGlow: 0,
@@ -1064,7 +1084,8 @@ const lighthouseScene = {
     showLayer(null);
     clearMainInput();
     SFX.steps.pause();
-    BGM.level.pause();
+    BGM.cg.pause();
+    playBgm(BGM.ending, this.bgmTarget, true);
     lightButton.classList.add("hidden");
     touchHint.classList.add("hidden");
     this.px = 150; this.py = 478;
@@ -1196,9 +1217,10 @@ const lighthouseScene = {
     const heroMoving = this.phase === "walk" && this.moving;
     const heroSheet = heroMoving ? IMG.lighthouseHeroRun : IMG.lighthouseHeroIdle;
     const heroFrame = Math.floor(this.animTime * (heroMoving ? 9 : 11)) % (heroMoving ? 6 : 12);
-    // Godot 原场景中姐姐比主角高 57px；上移后脚底落在石台上，不再陷入地下。
-    const sisterY = this.py - 58;
-    this.drawActor(IMG.lighthouseSisterIdle, sisterFrame, this.sisterX, sisterY, 2.12, true);
+    // 姐姐缩小约 11%，同时补偿中心 Y，保持原来的脚底位置与站位。
+    const sisterScale = 1.88;
+    const sisterY = this.py - 58 + (2.12 - sisterScale) * 64;
+    this.drawActor(IMG.lighthouseSisterIdle, sisterFrame, this.sisterX, sisterY, sisterScale, true);
     this.drawActor(heroSheet, heroFrame, this.px, this.py, 2.16, this.faceLeft);
 
     drawLight(this.px + (this.faceLeft ? -42 : 42), this.py + 34, 105, 92,
@@ -1248,7 +1270,7 @@ const lighthouseScene = {
 const endingUI = document.getElementById("ending-ui");
 const endingRestart = document.getElementById("ending-restart");
 const endingScene = {
-  bgm: BGM.cg, bgmTarget: 0.62,
+  bgm: BGM.ending, bgmTarget: 0.62,
   phase: "cg", time: 0, cgTime: 0, fadeIn: 0, restarting: false,
 
   enter() {
@@ -1258,10 +1280,10 @@ const endingScene = {
     endingRestart.disabled = false;
     clearMainInput();
     SFX.steps.pause();
-    BGM.level.pause();
-    BGM.cg.currentTime = 0;
-    BGM.cg.volume = audioUnlocked ? this.bgmTarget : 0;
-    BGM.cg.play().catch(() => {});
+    BGM.cg.pause();
+    // 灯塔已经开始播放片尾曲，这里只接续，不重置进度。
+    if (BGM.ending.paused) playBgm(BGM.ending, this.bgmTarget);
+    else fadeVolume(BGM.ending, this.bgmTarget, 0.3);
     lastMainGesture = null; gestureEvt = null; gestureMove = 0;
   },
 
@@ -1277,16 +1299,14 @@ const endingScene = {
     if (this.phase === "cg") {
       this.cgTime += dt;
       this.fadeIn = Math.min(1, this.fadeIn + dt / 1.25);
-      // CG 完整展示 8 秒后自动收场，不会因未再次点击而卡住。
+      // CG 完整展示 8 秒后自动收场；片尾曲继续循环到结束卡。
       if (this.time >= 8) {
         this.phase = "fade"; this.time = 0;
-        fadeVolume(BGM.cg, 0, 1.2);
       }
     } else if (this.phase === "fade") {
       this.cgTime += dt;
       if (this.time >= 1.3) {
         this.phase = "end"; this.time = 0;
-        BGM.cg.pause();
         endingUI.classList.add("show-end");
       }
     } else if (this.phase === "end" && this.time > 0.8 &&
@@ -1345,7 +1365,7 @@ function pauseMainGame() {
   clearMainInput();
   gestureReady = false;
   SFX.steps.pause();
-  fadeVolume(BGM.level, 0, 0.4);
+  fadeVolume(BGM.cg, 0, 0.4);
   if (recognizer && recognizer.close) {
     try { recognizer.close(); } catch (e) {}
   }
@@ -1358,7 +1378,7 @@ function resumeMainGame(restoreLevelAudio = true) {
   camLastTime = -1;
   lastMainGesture = null;
   if (restoreLevelAudio && currentScene === levelScene && audioUnlocked) {
-    fadeVolume(BGM.level, levelScene.bgmTarget, 0.8);
+    fadeVolume(BGM.cg, levelScene.bgmTarget, 0.8);
   }
   initGestures();
 }
