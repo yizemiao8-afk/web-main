@@ -70,6 +70,10 @@ html, body {
 
 #boss-box .hud-label {
   color: #e4b8ff;
+  font-size: 14px;
+  letter-spacing: 0;
+  white-space: nowrap;
+  gap: 8px;
 }
 
 .bar-track {

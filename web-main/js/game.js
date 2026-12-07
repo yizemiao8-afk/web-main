@@ -623,6 +623,12 @@ const levelScene = {
 
   enter() {
     showLayer(null);
+    // CG 结束时用户可能仍保持张掌：清除上一场景的手势边沿状态，
+    // 让当前手势在新关卡重新识别一次，避免开场剧情与后续操作卡住。
+    lastMainGesture = null;
+    gestureEvt = null;
+    gestureMove = 0;
+    camLastTime = -1;
     // 进入游戏画面：循环播放第一版 BGM（轻松日常）
     BGM.level.currentTime = 0;
     BGM.level.volume = audioUnlocked ? this.bgmTarget : 0;
@@ -692,7 +698,13 @@ const levelScene = {
   advanceDialogue() {
     const d = this.dlg;
     if (!d.open) return;
-    if (d.typing) { d.chars = d.lines[d.line].length; d.typing = false; return; } // 先补完
+    if (d.typing) {
+      d.chars = d.lines[d.line].length;
+      d.typing = false;
+      // 单句指引一次输入即可关闭；多句剧情仍保留先补字、再下一句的节奏。
+      if (d.lines.length > 1) return;
+      d.waitInput = true;
+    }
     if (!d.waitInput) return;
     d.line++;
     if (d.line >= d.lines.length) {
@@ -811,7 +823,7 @@ const levelScene = {
       }
       document.getElementById("dlg-text").textContent =
         d.lines[d.line].slice(0, Math.floor(d.chars));
-      if (clickPressed || actionPressed("light") || pressed["Enter"] || gestureEvt === "Open_Palm") this.advanceDialogue();
+      if (clickPressed || actionPressed("light") || pressed["Enter"] || gestureEvt === "Open_Palm" || gestureEvt === "Thumb_Up") this.advanceDialogue();
     }
   },
 

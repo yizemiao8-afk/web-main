@@ -704,8 +704,10 @@
 
   function updateHpUI() {
     bossHpTextEl.textContent = `${monster.hp} / ${monster.maxHp}`;
+    const hpRatio = monster.maxHp > 0 ? monster.hp / monster.maxHp : 0;
+    const activeSegments = Math.floor(hpRatio * bossSegEls.length);
     bossSegEls.forEach((seg, idx) => {
-      seg.classList.toggle("active", idx < monster.hp);
+      seg.classList.toggle("active", idx < activeSegments);
     });
   }
 
@@ -947,7 +949,9 @@
     attackSpec.impacted = true;
 
     const isFinal = attackSpec.power >= 3;
-    monster.hp = Math.max(0, monster.hp - 1);
+    const configuredDamage = CFG.player.attackDamages?.[attackSpec.power - 1] ?? monster.hp;
+    const damage = Math.min(monster.hp, configuredDamage);
+    monster.hp = Math.max(0, monster.hp - damage);
     updateHpUI();
 
     monster.flash = 1.0;
@@ -962,7 +966,7 @@
     spawnParticles(monster.x, monster.y - 95, isFinal ? 55 : 24, "#d38aff", 70, 290, 0.5, 1.3);
     addFloatText(
       monster.x, monster.y - 170,
-      isFinal ? "星火终结 -100!" : (attackSpec.power === 2 ? "破盾星雷 -100!" : "月光星斩 -100!"),
+      isFinal ? `星火终结 -${damage}!` : (attackSpec.power === 2 ? `破盾星雷 -${damage}!` : `月光星斩 -${damage}!`),
       isFinal ? "#fff0a6" : "#ffd890",
       isFinal ? 34 : 26
     );
@@ -1699,6 +1703,39 @@
     }
   }
 
+  // ===== 怪物头顶血条：显示真实血量比例与完整数字 =====
+  function drawMonsterHpBar(mx) {
+    if (monster.alpha <= 0.01 || monster.hp <= 0) return;
+    const ratio = clamp(monster.hp / monster.maxHp, 0, 1);
+    const barW = 190, barH = 14;
+    const barX = Math.round(mx - barW / 2);
+    const barY = Math.max(126, Math.round(monster.y - 250));
+
+    ctx.save();
+    ctx.globalAlpha = monster.alpha;
+    ctx.fillStyle = "rgba(6, 8, 24, 0.88)";
+    ctx.fillRect(barX - 3, barY - 3, barW + 6, barH + 6);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.fillRect(barX, barY, barW, barH);
+    ctx.fillStyle = "#a950e8";
+    ctx.fillRect(barX, barY, Math.round(barW * ratio), barH);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+    ctx.fillRect(barX, barY, Math.round(barW * ratio), 3);
+    ctx.strokeStyle = "rgba(230, 190, 255, 0.9)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(barX - 3, barY - 3, barW + 6, barH + 6);
+
+    ctx.font = 'bold 16px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.9)";
+    ctx.strokeText(`${monster.hp} / ${monster.maxHp}`, mx, barY - 8);
+    ctx.fillStyle = "#f2d8ff";
+    ctx.fillText(`${monster.hp} / ${monster.maxHp}`, mx, barY - 8);
+    ctx.restore();
+  }
+
   // ===== 绘制主角攻击斩击 / 终结光束特效 =====
   function drawSlashes() {
     for (const s of slashes) {
@@ -1784,6 +1821,7 @@
       ctx.restore();
     }
 
+    drawMonsterHpBar(mx);
     drawSlashes();
 
     // 粒子渲染

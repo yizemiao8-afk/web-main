@@ -29,6 +29,8 @@ window.BATTLE_CONFIG = {
     scale: 2.4,
     centered: true,
     flipX: false,
+    // 三段攻击合计 3000000，与怪物总血量一致，终结击后恰好归零。
+    attackDamages: [800000, 1000000, 1200000],
     animations: {
       idle: {
         src: "../assets/battle/player-idle.png",
@@ -56,12 +58,12 @@ window.BATTLE_CONFIG = {
 
   monster: {
     name: "噬灯暗影",
-    maxHp: 3,
+    maxHp: 3000000,
     x: 895,
     y: 489,
     scale: 3.23,
     centered: true,
-    flipX: false,
+    flipX: true,
     stepX: 46,
     minX: 560,
     moveDuration: 1.35,
