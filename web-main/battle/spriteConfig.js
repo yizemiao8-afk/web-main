@@ -3,7 +3,7 @@
  * 所有路径均相对于 web-main/battle/battle.html。
  */
 window.BATTLE_CONFIG = {
-  timeLimitSec: 60,
+  timeLimitSec: 120,
 
   // 复用星盘小游戏的本地 GestureRecognizer 运行时与模型
   mediapipe: {
@@ -17,7 +17,7 @@ window.BATTLE_CONFIG = {
 
   scene: {
     portrait: "../assets/portrait/jin_calm.webp",
-    bgImage: "../assets/battle/dark-forest.png",
+    bgImage: "../assets/battle/dark-forest.webp",
     bgm: "../assets/bgm/dark-forest-battle.mp3",
     bgmVolume: 0.42,
     impactSfx: "../assets/sfx/combat-impact.mp3",
@@ -31,26 +31,26 @@ window.BATTLE_CONFIG = {
     scale: 2.4,
     centered: true,
     flipX: false,
-    // 三段攻击合计 3000000，与怪物总血量一致，终结击后恰好归零。
-    attackDamages: [800000, 1000000, 1200000],
+    // 六次攻击各造成 500000，合计恰好清除 3000000 总血量。
+    attackDamages: [500000, 500000, 500000, 500000, 500000, 500000],
     animations: {
       idle: {
-        src: "../assets/battle/player-idle.png",
+        src: "../assets/battle/player-idle.webp",
         cols: 4, rows: 3, frameCount: 12,
         fps: 11, loop: true
       },
       walk: {
-        src: "../assets/battle/player-run.png",
+        src: "../assets/battle/player-run.webp",
         cols: 4, rows: 3, frameCount: 6,
         fps: 9, loop: true
       },
       cast: {
-        src: "../assets/battle/player-idle.png",
+        src: "../assets/battle/player-idle.webp",
         cols: 4, rows: 3, frameCount: 12,
         fps: 11, loop: true
       },
       attack: {
-        src: "../assets/battle/player-attack.png",
+        src: "../assets/battle/player-attack.webp",
         cols: 4, rows: 5, frameCount: 20,
         fps: 25, loop: false,
         hitProgress: 0.45
@@ -66,22 +66,23 @@ window.BATTLE_CONFIG = {
     scale: 3.23,
     centered: true,
     flipX: true,
-    stepX: 46,
-    minX: 560,
-    moveDuration: 1.35,
+    stepX: 62.5,
+    minX: 520,
+    maxSteps: 6,
+    moveDuration: 2.2,
     animations: {
       idle: {
-        src: "../assets/battle/ghost-idle.png",
+        src: "../assets/battle/ghost-idle.webp",
         cols: 4, rows: 3, frameCount: 12,
         fps: 9, loop: true
       },
       walk: {
-        src: "../assets/battle/ghost-walk.png",
+        src: "../assets/battle/ghost-walk.webp",
         cols: 4, rows: 2, frameCount: 6,
         fps: 9, loop: true
       },
       death: {
-        src: "../assets/battle/ghost-death.png",
+        src: "../assets/battle/ghost-death.webp",
         cols: 4, rows: 4, frameCount: 16,
         fps: 17, loop: false
       }

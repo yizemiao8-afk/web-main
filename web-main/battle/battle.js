@@ -2,9 +2,9 @@
  * 复用星盘手势体系：
  *   🖐 张开手掌 (OPEN_PALM)  —— 召唤星盘 / 释放终结技 / 推进独白
  *   🌀 拧动手掌 (TWIST)      —— 旋转星盘使星座光印与顶部星门对齐
- *   ☝️ 食指引导 (POINT)      —— 操控指尖星光依次点亮 3 颗星节点
+ *   ☝️ 食指引导 (POINT)      —— 操控指尖星光点亮固定或随机星节点
  *   🤏 拇指食指捏合 (PINCH)  —— 锁定星盘并触发主角攻击 / 蓄力
- * 完整流程严格控制在 1 分钟（60s）内。
+ * 六回合完整流程限时 120 秒，三种随机试炼在每局重新排序。
  */
 (() => {
   "use strict";
@@ -322,6 +322,7 @@
     moveFromX: CFG.monster.x,
     moveElapsed: 0,
     moving: false,
+    stepCount: 0,
     hp: CFG.monster.maxHp || 3,
     maxHp: CFG.monster.maxHp || 3,
     alpha: 0,
@@ -698,7 +699,7 @@
     tutorialEl.classList.add("hidden");
   });
 
-  // ===== 星盘与战斗状态机 =====
+  // ===== 星盘与六回合战斗状态机 =====
   const astrolabe = {
     cx: 576,
     cy: 292,
@@ -706,6 +707,7 @@
     alpha: 0,
     scale: 0.4,
     ringAngle: 0,
+    targetAngle: 0,
     innerSpin: 0,
     alignedHold: 0,
     aligned: false,
@@ -722,6 +724,14 @@
   let flashOverlay = 0;
   let attackSpec = null;
   let clearTimeSec = 0;
+  let currentRound = 1;
+  let trialOrder = [];
+  let trialMode = "";
+  let trialAlignStep = 0;
+  let trialTargetAngles = [];
+  const TRIAL_TYPES = ["align", "trace", "charge"];
+  const BATTLE_INTRO_LINE = "不好，是吞噬光明的暗影怪物，原来是他导致小镇的灯光熄灭了，只要击败他，一切就会好起来的！";
+  const BATTLE_VICTORY_LINE = "太好了，看来姐姐教我的魔法我还没忘。前面就是长明灯塔了，姐姐，等着我。";
 
   function setBanner(title, prompt, cueIcon, cueText) {
     stageTitleEl.textContent = title;
@@ -738,7 +748,7 @@
   function updateHpUI() {
     bossHpTextEl.textContent = `${monster.hp} / ${monster.maxHp}`;
     const hpRatio = monster.maxHp > 0 ? monster.hp / monster.maxHp : 0;
-    const activeSegments = Math.floor(hpRatio * bossSegEls.length);
+    const activeSegments = Math.ceil(hpRatio * bossSegEls.length);
     bossSegEls.forEach((seg, idx) => {
       seg.classList.toggle("active", idx < activeSegments);
     });
@@ -753,13 +763,14 @@
     dlgUiEl.classList.add("hidden");
   }
 
-  // 每完成一个战斗阶段只推进一小段，移动期间插值，避免瞬移或持续贴身。
+  // 每次攻击只推进一步；六步到达安全边界，绝不穿过主角。
   function advanceMonsterStep() {
-    if (monster.hp <= 0 || state === "monster_death") return;
-    const step = CFG.monster.stepX ?? 46;
-    const minX = CFG.monster.minX ?? 560;
-    const nextX = Math.max(minX, monster.targetX - step);
-    if (nextX === monster.targetX) return;
+    const maxSteps = CFG.monster.maxSteps ?? 6;
+    if (monster.hp <= 0 || state === "monster_death" || monster.stepCount >= maxSteps) return;
+    const step = CFG.monster.stepX ?? 62.5;
+    const minX = CFG.monster.minX ?? 520;
+    monster.stepCount++;
+    const nextX = Math.max(minX, CFG.monster.x - monster.stepCount * step);
     monster.moveFromX = monster.x;
     monster.targetX = nextX;
     monster.moveElapsed = 0;
@@ -767,7 +778,8 @@
   }
 
   function updateMonsterApproach(dt) {
-    if (!monster.moving || monster.hp <= 0 || state === "monster_death") return;
+    // 第六击命中后仍让最后一步走完，再进入死亡动画；其他状态死亡即停止。
+    if (!monster.moving || state === "monster_death" || (monster.hp <= 0 && state !== "hero_attack")) return;
     monster.moveElapsed += dt;
     const progress = clamp(monster.moveElapsed / (CFG.monster.moveDuration || 1.35), 0, 1);
     const eased = progress * progress * (3 - 2 * progress);
@@ -792,6 +804,11 @@
     flashOverlay = 0;
     attackSpec = null;
     clearTimeSec = 0;
+    currentRound = 1;
+    trialOrder = shuffled(TRIAL_TYPES);
+    trialMode = "";
+    trialAlignStep = 0;
+    trialTargetAngles = [];
     paused = false;
     kbOpenTrigger = false;
     kbPinchTrigger = false;
@@ -815,6 +832,7 @@
     monster.moveFromX = CFG.monster.x;
     monster.moveElapsed = 0;
     monster.moving = false;
+    monster.stepCount = 0;
     monster.hp = monster.maxHp;
     monster.alpha = 0;
     monster.flash = 0;
@@ -828,6 +846,7 @@
     astrolabe.alpha = 0;
     astrolabe.scale = 0.4;
     astrolabe.ringAngle = 0;
+    astrolabe.targetAngle = 0;
     astrolabe.aligned = false;
     astrolabe.alignedHold = 0;
     astrolabe.charge = 0;
@@ -841,114 +860,208 @@
     updateHpUI();
     hideDialogue();
     resultOverlayEl.classList.add("hidden");
-    setBanner("幽林决战 · 灯火试炼", "暗影逼近，准备以星盘引光！", "", "");
+    setBanner("幽林决战 · 六回合灯火试炼", "暗影逼近，准备以星盘引光！", "", "");
+  }
+
+  function shuffled(values) {
+    const result = [...values];
+    for (let i = result.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [result[i], result[j]] = [result[j], result[i]];
+    }
+    return result;
+  }
+
+  function randomRingOffset() {
+    return (Math.random() < 0.5 ? -1 : 1) * (1.35 + Math.random() * 1.3);
+  }
+
+  function makeRandomNodes(count) {
+    const startAngle = Math.random() * Math.PI * 2;
+    const nodes = Array.from({ length: count }, (_, idx) => {
+      const angle = startAngle + idx * Math.PI * 2 / count + (Math.random() - 0.5) * 0.28;
+      const radius = 94 + Math.random() * 40;
+      return {
+        x: astrolabe.cx + Math.cos(angle) * radius,
+        y: astrolabe.cy + Math.sin(angle) * radius * 0.76,
+        lit: false,
+        pulse: 0,
+        charge: 0
+      };
+    });
+    return shuffled(nodes);
   }
 
   function enterStage1Summon() {
+    currentRound = 1;
     state = "stage1_summon";
     stateTime = 0;
     hideDialogue();
     playerAnim.play("idle");
-    setBanner("第一式 · 星盘初启", "召唤十二星座星盘，点燃灯芯之光", "🖐", "张开手掌召唤星盘");
+    setBanner("第一回合 · 星盘初启", "召唤十二星座星盘，点燃灯芯之光", "🖐", "张开手掌召唤星盘");
   }
 
   function enterStage1Align() {
     state = "stage1_align";
     stateTime = 0;
-    advanceMonsterStep(); // 召唤星盘完成
-    astrolabe.ringAngle = 1.9; // 初始偏转约 108°
+    astrolabe.targetAngle = 0;
+    astrolabe.ringAngle = 1.9;
     astrolabe.aligned = false;
     astrolabe.alignedHold = 0;
     astrolabe.constellationIdx = 0;
     SFX.summon();
     spawnParticles(astrolabe.cx, astrolabe.cy, 38, "#ffd890", 60, 210, 0.5, 1.1);
     playerAnim.play("cast");
-    setBanner("第一式 · 星盘初启", "转动星盘，使金色光印对齐顶部星门", "🌀", "拧动手掌旋转星盘对齐");
+    setBanner("第一回合 · 星盘初启", "转动星盘，使金色光印对齐顶部星门", "🌀", "拧动手掌旋转星盘对齐");
   }
 
   function enterStage1Pinch() {
     state = "stage1_pinch";
     stateTime = 0;
-    advanceMonsterStep(); // 第一次对齐完成
     astrolabe.aligned = true;
-    astrolabe.ringAngle = 0;
+    astrolabe.ringAngle = astrolabe.targetAngle;
     SFX.alignLock();
     spawnParticles(astrolabe.cx, astrolabe.cy - astrolabe.radius, 28, "#fff2b2", 50, 180);
-    setBanner("第一式 · 星光已成", "星盘共振完成，立刻发动攻击！", "🤏", "拇指 + 食指捏合释放星斩！");
+    setBanner("第一回合 · 星光已成", "星盘共振完成，立刻发动攻击！", "🤏", "拇指 + 食指捏合释放星斩！");
   }
 
   function enterStage2Trace() {
+    currentRound = 2;
     state = "stage2_trace";
     stateTime = 0;
-    advanceMonsterStep(); // 第一次攻击完成
     astrolabe.aligned = false;
     astrolabe.constellationIdx = 4;
     monster.shieldAlpha = 1;
-    // 3 颗星节点（居中弧形排列，手势轻松触达）
     astrolabe.nodes = [
-      { x: 454, y: 312, lit: false, pulse: 0 },
-      { x: 576, y: 186, lit: false, pulse: 0 },
-      { x: 698, y: 312, lit: false, pulse: 0 }
+      { x: 454, y: 312, lit: false, pulse: 0, charge: 0 },
+      { x: 576, y: 186, lit: false, pulse: 0, charge: 0 },
+      { x: 698, y: 312, lit: false, pulse: 0, charge: 0 }
     ];
     playerAnim.play("cast");
-    setBanner("第二式 · 破暗星轨", "怪物张开了暗影护盾！依次点亮 3 颗星节点", "☝️", "伸出食指依次点亮 3 颗星");
+    setBanner("第二回合 · 破暗星轨", "怪物张开了暗影护盾！依次点亮 3 颗星节点", "☝️", "伸出食指依次点亮 3 颗星");
   }
 
   function enterStage2Pinch() {
     state = "stage2_pinch";
     stateTime = 0;
-    advanceMonsterStep(); // 三颗星轨全部点亮
     SFX.alignLock();
-    setBanner("第二式 · 星轨连结", "三颗星节点全部点亮，击碎暗影盾！", "🤏", "拇指 + 食指捏合发动破盾斩！");
+    setBanner("第二回合 · 星轨连结", "三颗星节点全部点亮，击碎暗影盾！", "🤏", "拇指 + 食指捏合发动破盾斩！");
   }
 
-  function enterStage3Align() {
-    state = "stage3_align";
-    stateTime = 0;
-    advanceMonsterStep(); // 第二次攻击完成
+  function enterRandomTrial(round) {
+    currentRound = round;
+    trialMode = trialOrder[round - 3];
+    trialAlignStep = 0;
+    trialTargetAngles = [];
     astrolabe.nodes = [];
-    astrolabe.ringAngle = -2.2; // 初始反向偏转约 -126°
+    astrolabe.aligned = false;
+    astrolabe.alignedHold = 0;
+    astrolabe.charge = 0;
+    astrolabe.alpha = 1;
+    astrolabe.constellationIdx = 2 + round;
+    monster.shieldAlpha = 0;
+    playerAnim.play("cast");
+
+    if (trialMode === "align") {
+      state = "trial_align";
+      trialTargetAngles = [normalizeAngle(Math.random() * Math.PI * 2), normalizeAngle(Math.random() * Math.PI * 2)];
+      astrolabe.targetAngle = trialTargetAngles[0];
+      astrolabe.ringAngle = normalizeAngle(astrolabe.targetAngle + randomRingOffset());
+      setBanner(`第${round}回合 · 双环校准`, "连续完成两次随机星门校准（第 1 / 2 次）", "🌀", "拧动手掌，让光印对准随机星门");
+    } else if (trialMode === "trace") {
+      state = "trial_trace";
+      astrolabe.nodes = makeRandomNodes(4);
+      monster.shieldAlpha = 1;
+      setBanner(`第${round}回合 · 四点星序`, "星轨已随机重排，按 1 → 4 点亮四颗星", "☝️", "伸出食指，按数字顺序连接四颗星");
+    } else {
+      state = "trial_charge";
+      astrolabe.targetAngle = 0;
+      astrolabe.nodes = makeRandomNodes(3);
+      setBanner(`第${round}回合 · 星核蓄能`, "将引导星移到当前星核，保持捏合逐颗蓄能", "🤏", "靠近发光星核并捏合，点亮全部 3 颗星核");
+    }
+    stateTime = 0;
+  }
+
+  function completeTrialAlignment() {
+    SFX.alignLock();
+    spawnParticles(astrolabe.cx, astrolabe.cy - astrolabe.radius, 22, "#fff2b2", 50, 180);
+    trialAlignStep++;
+    astrolabe.alignedHold = 0;
+    if (trialAlignStep < trialTargetAngles.length) {
+      astrolabe.targetAngle = trialTargetAngles[trialAlignStep];
+      astrolabe.ringAngle = normalizeAngle(astrolabe.targetAngle + randomRingOffset());
+      setBanner(`第${currentRound}回合 · 双环校准`, "第一环已锁定，继续校准第二道随机星门（第 2 / 2 次）", "🌀", "再次拧动星盘，对齐新的金色星门");
+    } else {
+      enterTrialPinch("双环共振完成，释放校准星光！");
+    }
+  }
+
+  function enterTrialPinch(prompt = "星轨连结完成，释放星光！") {
+    state = "trial_pinch";
+    stateTime = 0;
+    astrolabe.aligned = true;
+    astrolabe.ringAngle = astrolabe.targetAngle;
+    SFX.alignLock();
+    setBanner(`第${currentRound}回合 · 星火将发`, prompt, "🤏", "拇指 + 食指捏合发动星光攻击！");
+  }
+
+  function enterTrialRelease() {
+    state = "trial_release";
+    stateTime = 0;
+    astrolabe.charge = 1;
+    SFX.summon();
+    setBanner(`第${currentRound}回合 · 星核迸发`, "三颗星核已满，张开手掌释放能量！", "🖐", "明确张开手掌，释放星核魔法！");
+  }
+
+  function enterStage6Align() {
+    currentRound = 6;
+    state = "stage6_align";
+    stateTime = 0;
+    astrolabe.nodes = [];
+    astrolabe.targetAngle = 0;
+    astrolabe.ringAngle = -2.2;
     astrolabe.aligned = false;
     astrolabe.alignedHold = 0;
     astrolabe.charge = 0;
     astrolabe.constellationIdx = 8;
+    monster.shieldAlpha = 0;
     playerAnim.play("cast");
-    setBanner("终式 · 终焉星盘", "最后一击！对齐终焉星环凝聚全灯之力", "🌀", "拧动手掌对齐终焉星环");
+    setBanner("第六回合 · 终焉星盘", "最后一击！对齐终焉星环凝聚全灯之力", "🌀", "拧动手掌对齐终焉星环");
   }
 
-  function enterStage3Charge() {
-    state = "stage3_charge";
+  function enterStage6Charge() {
+    state = "stage6_charge";
     stateTime = 0;
-    advanceMonsterStep(); // 终式对齐完成
     astrolabe.aligned = true;
-    astrolabe.ringAngle = 0;
+    astrolabe.ringAngle = astrolabe.targetAngle;
     astrolabe.charge = 0;
     SFX.alignLock();
-    setBanner("终式 · 聚光蓄力", "保持捏合将星盘光束压缩进油灯！", "🤏", "保持捏合蓄力（0.6 秒）");
+    setBanner("终式 · 聚光蓄力", "保持捏合将星盘光束压缩进油灯！", "🤏", "保持捏合蓄力（0.65 秒）");
   }
 
-  function enterStage3Release() {
-    state = "stage3_release";
+  function enterStage6Release() {
+    state = "stage6_release";
     stateTime = 0;
-    advanceMonsterStep(); // 蓄力完成，终结击前最后靠近一次
     astrolabe.charge = 1;
     SFX.summon();
     setBanner("终式 · 灯火终结", "能量已满！向怪物释放最后的灯火！", "🖐", "张开手掌释放终结技！");
   }
 
   function triggerHeroAttack(power, nextState) {
+    advanceMonsterStep();
+    currentRound = power;
     state = "hero_attack";
     stateTime = 0;
-    const isFinal = power >= 3;
+    const isFinal = power >= 6;
     attackSpec = {
       power,
       nextState,
       impacted: false,
       done: false,
-      duration: isFinal ? 1.55 : 1.15
+      duration: isFinal ? 2.35 : 1.15
     };
     setBanner(
-      isFinal ? "终结 · 最后的灯火！" : "星光斩击！",
+      isFinal ? "终结 · 最后的灯火！" : `第 ${power} 次星光斩击！`,
       isFinal ? "星盘爆发，贯穿幽林暗影！" : "烬挥灯引光，直击暗影核心！",
       "", ""
     );
@@ -985,7 +1098,7 @@
     if (!attackSpec || attackSpec.impacted) return;
     attackSpec.impacted = true;
 
-    const isFinal = attackSpec.power >= 3;
+    const isFinal = attackSpec.power >= 6;
     const configuredDamage = CFG.player.attackDamages?.[attackSpec.power - 1] ?? monster.hp;
     const damage = Math.min(monster.hp, configuredDamage);
     monster.hp = Math.max(0, monster.hp - damage);
@@ -1044,7 +1157,7 @@
   function enterVictory() {
     state = "victory";
     stateTime = 0;
-    showDialogue("暗影散去了……往右走，前往长明灯塔。");
+    showDialogue(BATTLE_VICTORY_LINE);
     setBanner("往右走 → 前往长明灯塔", `战斗完成 · 用时 ${clearTimeSec.toFixed(1)} 秒`, "", "");
   }
 
@@ -1053,7 +1166,7 @@
     stateTime = 0;
     hideDialogue();
     resultTitleEl.textContent = "往右走 → 前往长明灯塔";
-    resultSubEl.textContent = `战斗完成 · 总用时 ${clearTimeSec.toFixed(1)} 秒 / 60 秒`;
+    resultSubEl.textContent = `战斗完成 · 总用时 ${clearTimeSec.toFixed(1)} 秒 / ${CFG.timeLimitSec} 秒`;
     const embedded = window.parent !== window;
     resultBtnEl.textContent = embedded ? "正在前往长明灯塔…" : "🖐 张开手掌 / 点击再战一次";
     resultBtnEl.disabled = embedded;
@@ -1112,15 +1225,15 @@
       wheelSpin = 0;
     }
 
-    // 接近顶部金印时提供轻微磁吸阻尼，让对齐手感更稳
-    const err = normalizeAngle(astrolabe.ringAngle);
+    // 接近当前目标星门时提供轻微磁吸阻尼，让随机角度也能稳定对齐。
+    const err = normalizeAngle(astrolabe.ringAngle - astrolabe.targetAngle);
     if (Math.abs(err) < 0.34 && Math.abs(omega) < 1.2) {
       omega *= 0.45;
       astrolabe.ringAngle = lerp(astrolabe.ringAngle, astrolabe.ringAngle - err, dt * 3.5);
     }
 
     astrolabe.ringAngle = normalizeAngle(astrolabe.ringAngle + omega * dt);
-    return Math.abs(normalizeAngle(astrolabe.ringAngle));
+    return Math.abs(normalizeAngle(astrolabe.ringAngle - astrolabe.targetAngle));
   }
 
   // ===== 主循环 Update =====
@@ -1151,13 +1264,13 @@
     monster.flash = Math.max(0, monster.flash - dt * 3.5);
     monster.shake = Math.max(0, monster.shake - dt * 42);
     monster.lungeX = lerp(monster.lungeX, 0, dt * 6);
-    player.lanternBoost = lerp(player.lanternBoost, state.startsWith("stage3") ? 1 : 0.35, dt * 3);
+    const chargingLight = state.startsWith("stage6") || state === "trial_charge" || state === "trial_release";
+    player.lanternBoost = lerp(player.lanternBoost, chargingLight ? 1 : 0.35, dt * 3);
 
-    // 60 秒战斗计时（仅在正式开战至怪物死亡前推进）
+    // 120 秒战斗计时（仅在正式开战至怪物死亡前推进）
     const combatRunning =
-      state.startsWith("stage1") ||
-      state.startsWith("stage2") ||
-      state.startsWith("stage3") ||
+      state.startsWith("stage") ||
+      state.startsWith("trial_") ||
       state === "hero_attack";
 
     if (combatRunning) {
@@ -1209,9 +1322,9 @@
           playerAnim.play("idle");
         }
         if (stateTime > 1.1 && dlgUiEl.classList.contains("hidden")) {
-          showDialogue("前面的雾气里有东西挡路……灯火不能熄灭，以星盘引光！");
+          showDialogue(BATTLE_INTRO_LINE);
         }
-        if (stateTime >= 3.2 || (stateTime > 1.4 && (kbOpenTrigger || pointer.justClicked))) {
+        if (stateTime >= 6.8 || (stateTime > 1.4 && (kbOpenTrigger || pointer.justClicked))) {
           enterStage1Summon();
         }
         break;
@@ -1255,9 +1368,7 @@
             node.pulse = 1;
             SFX.starNode(nextIdx);
             spawnParticles(node.x, node.y, 24, "#ffe799", 50, 175, 0.35, 0.85);
-            if (astrolabe.nodes.every((n) => n.lit)) {
-              enterStage2Pinch();
-            }
+            if (astrolabe.nodes.every((n) => n.lit)) enterStage2Pinch();
           }
         }
         for (const n of astrolabe.nodes) n.pulse = Math.max(0, n.pulse - dt * 2);
@@ -1265,23 +1376,107 @@
       }
 
       case "stage2_pinch": {
-        if (pinchPressed) triggerHeroAttack(2, "stage3_align");
+        if (pinchPressed) triggerHeroAttack(2, "trial");
         break;
       }
 
-      case "stage3_align": {
+      case "trial_align": {
         astrolabe.alpha = lerp(astrolabe.alpha, 1, dt * 5);
         const err = applyAstrolabeRotation(dt);
-        if (err <= 0.32) {
+        if (err <= 0.30) {
           astrolabe.alignedHold += dt;
-          if (astrolabe.alignedHold >= 0.22) enterStage3Charge();
+          if (astrolabe.alignedHold >= 0.24) completeTrialAlignment();
         } else {
           astrolabe.alignedHold = Math.max(0, astrolabe.alignedHold - dt * 2);
         }
         break;
       }
 
-      case "stage3_charge": {
+      case "trial_trace": {
+        astrolabe.alpha = lerp(astrolabe.alpha, 0.9, dt * 4);
+        astrolabe.ringAngle += dt * 0.12;
+        const curX = handState.visible ? handState.indexX : pointer.x;
+        const curY = handState.visible ? handState.indexY : pointer.y;
+        const canPoint = !handState.visible || handState.gesture === "POINT" || handState.gesture === "OPEN_PALM";
+        const nextIdx = astrolabe.nodes.findIndex((n) => !n.lit);
+        if (nextIdx !== -1 && canPoint) {
+          const node = astrolabe.nodes[nextIdx];
+          if (Math.hypot(curX - node.x, curY - node.y) <= 58) {
+            node.lit = true;
+            node.pulse = 1;
+            SFX.starNode(nextIdx);
+            spawnParticles(node.x, node.y, 26, "#9ef3ff", 50, 185, 0.35, 0.85);
+            if (astrolabe.nodes.every((n) => n.lit)) enterTrialPinch("四星连线完成，击碎随机星轨！");
+          }
+        }
+        for (const n of astrolabe.nodes) n.pulse = Math.max(0, n.pulse - dt * 2);
+        break;
+      }
+
+      case "trial_charge": {
+        const nextIdx = astrolabe.nodes.findIndex((n) => !n.lit);
+        const curX = handState.visible ? handState.indexX : pointer.x;
+        const curY = handState.visible ? handState.indexY : pointer.y;
+        if (nextIdx !== -1) {
+          const node = astrolabe.nodes[nextIdx];
+          const nearCore = Math.hypot(curX - node.x, curY - node.y) <= 58;
+          if (nearCore && pinchHeld) {
+            node.charge = clamp(node.charge + dt / 0.45, 0, 1);
+            astrolabe.charge = node.charge;
+            if (Math.random() < 0.5) {
+              const angle = Math.random() * Math.PI * 2;
+              particles.push({
+                x: node.x + Math.cos(angle) * 30,
+                y: node.y + Math.sin(angle) * 30,
+                vx: -Math.cos(angle) * 85,
+                vy: -Math.sin(angle) * 85,
+                r: 2.5,
+                color: "#9ef3ff",
+                life: 0,
+                maxLife: 0.35,
+                gravity: 0
+              });
+            }
+            if (node.charge >= 1) {
+              node.lit = true;
+              node.pulse = 1;
+              SFX.starNode(nextIdx);
+              spawnParticles(node.x, node.y, 30, "#ffe799", 60, 200, 0.4, 0.9);
+              if (astrolabe.nodes.every((n) => n.lit)) enterTrialRelease();
+            }
+          } else {
+            node.charge = Math.max(0, node.charge - dt * 0.35);
+            astrolabe.charge = node.charge;
+          }
+        }
+        for (const n of astrolabe.nodes) n.pulse = Math.max(0, n.pulse - dt * 2);
+        break;
+      }
+
+      case "trial_pinch": {
+        if (pinchPressed) triggerHeroAttack(currentRound, currentRound === 5 ? "stage6_align" : "trial");
+        break;
+      }
+
+      case "trial_release": {
+        const burstOpen = (handState.visible && handState.gesture === "OPEN_PALM" && handState.openHold >= 0.06) || kbOpenTrigger || pointer.justClicked;
+        if (burstOpen) triggerHeroAttack(currentRound, currentRound === 5 ? "stage6_align" : "trial");
+        break;
+      }
+
+      case "stage6_align": {
+        astrolabe.alpha = lerp(astrolabe.alpha, 1, dt * 5);
+        const err = applyAstrolabeRotation(dt);
+        if (err <= 0.32) {
+          astrolabe.alignedHold += dt;
+          if (astrolabe.alignedHold >= 0.22) enterStage6Charge();
+        } else {
+          astrolabe.alignedHold = Math.max(0, astrolabe.alignedHold - dt * 2);
+        }
+        break;
+      }
+
+      case "stage6_charge": {
         if (pinchHeld) {
           astrolabe.charge = clamp(astrolabe.charge + dt / 0.65, 0, 1);
           if (Math.random() < 0.65) {
@@ -1299,28 +1494,27 @@
               gravity: 0
             });
           }
-          if (astrolabe.charge >= 1) enterStage3Release();
+          if (astrolabe.charge >= 1) enterStage6Release();
         } else {
           astrolabe.charge = Math.max(0, astrolabe.charge - dt * 0.35);
         }
         break;
       }
 
-      case "stage3_release": {
+      case "stage6_release": {
         const burstOpen = (handState.visible && handState.gesture === "OPEN_PALM" && handState.openHold >= 0.06) || kbOpenTrigger || pointer.justClicked;
-        if (burstOpen) triggerHeroAttack(3, "monster_death");
+        if (burstOpen) triggerHeroAttack(6, "monster_death");
         break;
       }
 
       case "hero_attack": {
-        player.lungeX = Math.sin(clamp(stateTime / 0.55, 0, 1) * Math.PI) * (attackSpec.power >= 3 ? 64 : 42);
-        if (!attackSpec.impacted && stateTime >= 0.38) {
-          applyHeroImpact();
-        }
+        player.lungeX = Math.sin(clamp(stateTime / 0.55, 0, 1) * Math.PI) * (attackSpec.power >= 6 ? 64 : 42);
+        if (!attackSpec.impacted && stateTime >= 0.38) applyHeroImpact();
         if (stateTime >= attackSpec.duration) {
           player.lungeX = 0;
           if (attackSpec.nextState === "stage2_trace") enterStage2Trace();
-          else if (attackSpec.nextState === "stage3_align") enterStage3Align();
+          else if (attackSpec.nextState === "trial") enterRandomTrial(currentRound + 1);
+          else if (attackSpec.nextState === "stage6_align") enterStage6Align();
           else if (attackSpec.nextState === "monster_death") enterMonsterDeath();
         }
         break;
@@ -1347,7 +1541,7 @@
       }
 
       case "victory": {
-        if ((stateTime >= 1.2 && openPressed) || stateTime >= 3.4) showVictoryCard();
+        if ((stateTime >= 1.2 && openPressed) || stateTime >= 5.2) showVictoryCard();
         break;
       }
 
@@ -1708,13 +1902,15 @@
         R * (k === 0 ? 0.125 : 0.088), a + Math.PI / 2,
         A * (k === 0 ? 0.98 : 0.58) * pulse * boost, hot);
     }
-    const targetA = -Math.PI / 2 + rotM;
-    drawFourPointStar(Math.cos(targetA) * R * 1.15, Math.sin(targetA) * R * 1.15,
+    const sealA = -Math.PI / 2 + rotM;
+    drawFourPointStar(Math.cos(sealA) * R * 1.15, Math.sin(sealA) * R * 1.15,
       5 + gold * 4, "#fff4c2", A * (0.7 + gold * 0.3), time * 0.8);
-    if (gold) {
-      astroLine(0, -R * 0.99, 0, -R * 1.29, "255, 230, 160", 1.2, A * 0.8);
-      drawFourPointStar(0, -R * 1.28, 9, "#fff5c9", A, time);
-    }
+    const gateA = -Math.PI / 2 + astrolabe.targetAngle;
+    const gateX = Math.cos(gateA), gateY = Math.sin(gateA);
+    astroLine(gateX * R * 0.99, gateY * R * 0.99, gateX * R * 1.29, gateY * R * 1.29,
+      "255, 230, 160", 1.2, A * (gold ? 0.9 : 0.58));
+    drawFourPointStar(gateX * R * 1.28, gateY * R * 1.28, gold ? 11 : 8,
+      "#fff5c9", A * (0.72 + gold * 0.28), -time * 0.45);
 
     // 中心“灯眼”：十二束光、双层椭圆弧与瞳孔亮芯。
     for (let k = 0; k < 12; k++) {
@@ -1745,8 +1941,8 @@
     ctx.fill();
     drawFourPointStar(0, 0, R * 0.09, "#fffcef", A * 0.9, -time * 0.35);
 
-    // 终式蓄力继续使用原来的判定，只将表现统一成灯眼聚光。
-    if (state === "stage3_charge" || state === "stage3_release") {
+    // 星核试炼与终式蓄力共用灯眼聚光表现。
+    if (state === "trial_charge" || state === "trial_release" || state === "stage6_charge" || state === "stage6_release") {
       ctx.strokeStyle = `rgba(255, 241, 168, ${0.9 * A})`;
       ctx.lineWidth = 6;
       ctx.beginPath();
@@ -1774,8 +1970,9 @@
     }
     ctx.restore();
 
-    // 第二阶段：3 颗星节点连线与引导星，保留原有坐标和触发范围。
-    if (astrolabe.nodes.length > 0 && (state === "stage2_trace" || state === "stage2_pinch")) {
+    // 固定星轨、随机星序与星核蓄能共用节点和引导星渲染。
+    const nodeVisible = ["stage2_trace", "stage2_pinch", "trial_trace", "trial_pinch", "trial_charge", "trial_release"].includes(state);
+    if (astrolabe.nodes.length > 0 && nodeVisible) {
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
       ctx.strokeStyle = "rgba(255, 232, 140, 0.9)";
@@ -1805,6 +2002,13 @@
         ctx.beginPath();
         ctx.arc(n.x, n.y, n.lit ? 10 : 8, 0, Math.PI * 2);
         ctx.fill();
+        if (state === "trial_charge" || state === "trial_release") {
+          ctx.strokeStyle = "rgba(255, 241, 168, 0.95)";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, 18, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (n.charge || 0));
+          ctx.stroke();
+        }
         if (n.lit) drawFourPointStar(n.x, n.y, 21, "#fff3b0", 0.75, time + idx);
         ctx.globalCompositeOperation = "source-over";
         ctx.fillStyle = "#0a1028";
@@ -1815,7 +2019,7 @@
         ctx.globalCompositeOperation = "lighter";
       });
 
-      if (state === "stage2_trace") {
+      if (state === "stage2_trace" || state === "trial_trace" || state === "trial_charge") {
         const gx = handState.visible ? handState.indexX : pointer.x;
         const gy = handState.visible ? handState.indexY : pointer.y;
         const glow = ctx.createRadialGradient(gx, gy, 2, gx, gy, 34);
@@ -1869,7 +2073,10 @@
   const MAGIC_PALETTES = {
     1: { tail: "rgba(255, 149, 64, 0)", trail: "rgba(255, 178, 74, 0.72)", mid: "#ffd77e", core: "#fffdf0", aura: "rgba(255, 145, 55, 0.42)", rune: "#fff0a6" },
     2: { tail: "rgba(73, 170, 255, 0)", trail: "rgba(74, 222, 255, 0.72)", mid: "#70e7ff", core: "#f5ffff", aura: "rgba(70, 145, 255, 0.46)", rune: "#d4fbff" },
-    3: { tail: "rgba(190, 109, 255, 0)", trail: "rgba(255, 200, 95, 0.78)", mid: "#ffe28a", core: "#ffffff", aura: "rgba(255, 190, 80, 0.52)", rune: "#fff7d1" }
+    3: { tail: "rgba(174, 104, 255, 0)", trail: "rgba(184, 133, 255, 0.74)", mid: "#c9a4ff", core: "#fffaff", aura: "rgba(154, 92, 255, 0.46)", rune: "#eddcff" },
+    4: { tail: "rgba(255, 104, 181, 0)", trail: "rgba(255, 133, 203, 0.72)", mid: "#ff9fd7", core: "#fff8fd", aura: "rgba(255, 92, 181, 0.43)", rune: "#ffe0f2" },
+    5: { tail: "rgba(80, 240, 203, 0)", trail: "rgba(100, 238, 218, 0.74)", mid: "#8ff5df", core: "#f4fffc", aura: "rgba(66, 220, 190, 0.44)", rune: "#d5fff5" },
+    6: { tail: "rgba(190, 109, 255, 0)", trail: "rgba(255, 200, 95, 0.78)", mid: "#ffe28a", core: "#ffffff", aura: "rgba(255, 190, 80, 0.52)", rune: "#fff7d1" }
   };
 
   function drawFourPointStar(x, y, r, color, alpha = 1, rotation = 0) {
@@ -1897,7 +2104,7 @@
     const hy = lerp(s.y0, s.y1, q) - Math.sin(q * Math.PI) * s.arc;
     const angle = Math.atan2((s.y1 - s.y0) - Math.cos(q * Math.PI) * Math.PI * s.arc, s.x1 - s.x0);
     const fade = s.t <= s.travel ? 1 : clamp(1 - (s.t - s.travel) / 0.28, 0, 1);
-    const isFinal = s.power >= 3;
+    const isFinal = s.power >= 6;
     const size = isFinal ? 1.26 : s.power === 2 ? 1.08 : 1;
     const length = isFinal ? 188 : 148;
     const pal = MAGIC_PALETTES[s.power];
@@ -1985,7 +2192,7 @@
     for (const b of impactBursts) {
       const p = clamp(b.t / b.dur, 0, 1);
       const fade = 1 - p;
-      const isFinal = b.power >= 3;
+      const isFinal = b.power >= 6;
       const pal = MAGIC_PALETTES[b.power];
       const radius = (isFinal ? 176 : 112) * (0.22 + p * 0.78);
 

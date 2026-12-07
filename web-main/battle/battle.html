@@ -14,10 +14,10 @@
     <!-- 与主游戏完全一致的 1152×648 缩放 UI 层 -->
     <div id="ui">
 
-      <!-- 顶部 HUD：灯芯余燃 60s + 阶段提示 + 怪物血条 -->
+      <!-- 顶部 HUD：灯芯余燃 120s + 六回合提示 + 怪物六段血条 -->
       <div id="hud">
         <div id="wick-box">
-          <div class="hud-label">灯芯余燃 <span id="timer-text">60.0s</span></div>
+          <div class="hud-label">灯芯余燃 <span id="timer-text">120.0s</span></div>
           <div class="bar-track"><div id="timer-fill"></div></div>
         </div>
 
@@ -29,6 +29,9 @@
         <div id="boss-box">
           <div class="hud-label"><span id="boss-name">噬灯暗影</span> <span id="boss-hp-text">3000000 / 3000000</span></div>
           <div id="boss-hp-segments">
+            <span class="hp-seg active"></span>
+            <span class="hp-seg active"></span>
+            <span class="hp-seg active"></span>
             <span class="hp-seg active"></span>
             <span class="hp-seg active"></span>
             <span class="hp-seg active"></span>
@@ -85,12 +88,15 @@
       <div id="tutorial" class="hidden">
         <div class="tut-card">
           <h2>星盘战斗 · 手势说明</h2>
-          <p class="tut-sub">在一分钟内完成三段星盘仪式，驱动灯火消灭暗影</p>
+          <p class="tut-sub">在两分钟内完成六回合星盘仪式，驱动灯火消灭暗影</p>
           <ul>
-            <li><b>第一式</b>：🖐 张开手掌召唤星盘 → 🌀 拧动手掌对齐顶部金印 → 🤏 捏合释放星斩</li>
-            <li><b>第二式</b>：☝️ 食指移动引导星，依次点亮 3 颗星节点 → 🤏 捏合击碎暗影盾</li>
-            <li><b>终　式</b>：🌀 拧动手掌对齐终焉星环 → 🤏 捏合蓄力满格 → 🖐 张开手掌释放终结技</li>
-            <li><b>无摄像头兜底</b>：<kbd>Space</kbd> 张开手掌 · <kbd>A</kbd>/<kbd>D</kbd> 或 <kbd>←</kbd>/<kbd>→</kbd> 旋转星盘 · 鼠标移动=食指引星 · <kbd>J</kbd>/<kbd>E</kbd>/长按点击=捏合</li>
+            <li><b>第一回合</b>：🖐 张开手掌召唤星盘 → 🌀 拧转对齐顶部金印 → 🤏 捏合释放</li>
+            <li><b>第二回合</b>：☝️ 食指依次点亮 3 颗星节点 → 🤏 捏合击碎暗影盾</li>
+            <li><b>第三至五回合</b>：随机出现双环校准、四点星序、星核蓄能三种试炼，顺序每局不同</li>
+            <li><b>双环校准</b>：🌀 跟随金色星门完成两次对齐；<b>四点星序</b>：☝️ 按数字点亮随机星轨</li>
+            <li><b>星核蓄能</b>：☝️ 指向闪烁星核并 🤏 捏合蓄能，全部点亮后 🖐 张掌释放</li>
+            <li><b>第六回合</b>：🌀 对齐终焉星环 → 🤏 捏合蓄力满格 → 🖐 张开手掌释放终结技</li>
+            <li><b>无摄像头兜底</b>：<kbd>Space</kbd> 张开手掌 · <kbd>A</kbd>/<kbd>D</kbd> 或 <kbd>←</kbd>/<kbd>→</kbd> 旋转 · 鼠标移动=食指引星 · <kbd>J</kbd>/<kbd>E</kbd>/长按点击=捏合</li>
           </ul>
           <p class="tut-back">按 <kbd>ESC</kbd> 或点击此处返回战斗</p>
         </div>

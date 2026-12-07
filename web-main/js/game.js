@@ -20,11 +20,11 @@ const imageManifest = {
   title: "assets/menu/title.webp",
   cg1: "assets/cg/1.webp", cg2: "assets/cg/2.webp", cg3: "assets/cg/3.webp", cg4: "assets/cg/4.webp",
   cg5: "assets/cg/5.webp", cg6: "assets/cg/6.webp", cg7: "assets/cg/7.webp", cg8: "assets/cg/8.webp",
-  reunionCG: "assets/cg/reunion.png",
-  lighthouseBG: "assets/lighthouse/background.png",
-  lighthouseHeroIdle: "assets/lighthouse/hero-idle.png",
-  lighthouseHeroRun: "assets/lighthouse/hero-run.png",
-  lighthouseSisterIdle: "assets/lighthouse/sister-idle.png",
+  reunionCG: "assets/cg/reunion.webp",
+  lighthouseBG: "assets/lighthouse/background.webp",
+  lighthouseHeroIdle: "assets/lighthouse/hero-idle.webp",
+  lighthouseHeroRun: "assets/lighthouse/hero-run.webp",
+  lighthouseSisterIdle: "assets/lighthouse/sister-idle.webp",
 };
 const menuSeq = []; // 35 帧菜单背景动画
 for (let i = 0; i < 35; i++) imageManifest["seq" + i] = `assets/menu/seq/${String(i).padStart(2, "0")}.webp`;
@@ -1045,15 +1045,17 @@ window.addEventListener("keydown", (e) => {
 /* =====================================================================
  * 终章：长明灯塔 · 姐妹团聚
  * 使用用户 Godot 工程的背景、主角待机/奔跑与姐姐待机动画。
- * 战斗胜利 → 靠近姐姐 → 两句对话 → 团聚 CG → 游戏结束。
+ * 战斗胜利 → 靠近姐姐 → 四句对话 → 团聚 CG → 游戏结束。
  * ===================================================================== */
 const REUNION_LINES = [
   { name: "烬", text: "姐姐，我终于找到你了！你看，我把灯光带回来了。" },
   { name: "炘", text: "我就知道你会来。灯火亮着，我们就一起回家。" },
+  { name: "烬", text: "那些摸黑前行的日子，我一直想着你教我的魔法，也想着你。" },
+  { name: "炘", text: "以后不会再让你一个人了。我们一起把小镇的灯，一盏一盏点亮。" },
 ];
 
 const lighthouseScene = {
-  px: 150, py: 500, sisterX: 845,
+  px: 150, py: 478, sisterX: 845,
   phase: "walk", time: 0, animTime: 0, fadeIn: 0,
   moving: false, faceLeft: false, reunionGlow: 0,
   dlg: null, stars: [],
@@ -1065,7 +1067,7 @@ const lighthouseScene = {
     BGM.level.pause();
     lightButton.classList.add("hidden");
     touchHint.classList.add("hidden");
-    this.px = 150; this.py = 500;
+    this.px = 150; this.py = 478;
     this.phase = "walk"; this.time = 0; this.animTime = 0; this.fadeIn = 0;
     this.moving = false; this.faceLeft = false; this.reunionGlow = 0; this.dlg = null;
     lastMainGesture = null; gestureEvt = null; gestureMove = 0; camLastTime = -1;
