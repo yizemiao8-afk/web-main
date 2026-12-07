@@ -17,37 +17,38 @@ window.BATTLE_CONFIG = {
 
   scene: {
     portrait: "../assets/portrait/jin_calm.webp",
-    bgImage: "",
+    bgImage: "../assets/battle/dark-forest.png",
     bgm: "",
     bgmVolume: 0.45
   },
 
-  // 所有路径均相对于 battle/battle.html；空路径使用内置动画兜底
+  // Godot 素材使用 128×128 帧，锚点与原场景一样位于帧中央。
   player: {
     x: 245,
-    y: 525,
-    scale: 2.6,
+    y: 510,
+    scale: 2.4,
+    centered: true,
     flipX: false,
     animations: {
       idle: {
-        src: "../assets/player/idle2.webp",
+        src: "../assets/battle/player-idle.png",
         cols: 4, rows: 3, frameCount: 12,
-        fps: 8, loop: true
+        fps: 11, loop: true
       },
       walk: {
-        src: "../assets/player/walk.webp",
-        cols: 4, rows: 1, frameCount: 4,
+        src: "../assets/battle/player-run.png",
+        cols: 4, rows: 3, frameCount: 6,
         fps: 9, loop: true
       },
       cast: {
-        src: "../assets/player/idle2.webp",
+        src: "../assets/battle/player-idle.png",
         cols: 4, rows: 3, frameCount: 12,
-        fps: 8, loop: true
+        fps: 11, loop: true
       },
       attack: {
-        src: "",
-        cols: 6, rows: 1, frameCount: 6,
-        fps: 13, loop: false,
+        src: "../assets/battle/player-attack.png",
+        cols: 4, rows: 5, frameCount: 20,
+        fps: 25, loop: false,
         hitProgress: 0.45
       }
     }
@@ -57,14 +58,29 @@ window.BATTLE_CONFIG = {
     name: "噬灯暗影",
     maxHp: 3,
     x: 895,
-    y: 525,
-    scale: 2.8,
+    y: 489,
+    scale: 3.23,
+    centered: true,
     flipX: false,
+    stepX: 46,
+    minX: 560,
+    moveDuration: 1.35,
     animations: {
-      idle: { src: "", cols: 4, rows: 1, frameCount: 4, fps: 7, loop: true },
-      attack: { src: "", cols: 5, rows: 1, frameCount: 5, fps: 10, loop: false },
-      hurt: { src: "", cols: 3, rows: 1, frameCount: 3, fps: 10, loop: false },
-      death: { src: "", cols: 6, rows: 1, frameCount: 6, fps: 9, loop: false }
+      idle: {
+        src: "../assets/battle/ghost-idle.png",
+        cols: 4, rows: 3, frameCount: 12,
+        fps: 9, loop: true
+      },
+      walk: {
+        src: "../assets/battle/ghost-walk.png",
+        cols: 4, rows: 2, frameCount: 6,
+        fps: 9, loop: true
+      },
+      death: {
+        src: "../assets/battle/ghost-death.png",
+        cols: 4, rows: 4, frameCount: 16,
+        fps: 17, loop: false
+      }
     }
   }
 };

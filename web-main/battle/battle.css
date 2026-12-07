@@ -290,8 +290,9 @@ kbd {
 }
 
 .result-card h1 {
-  font-size: 36px;
-  letter-spacing: 6px;
+  font-size: 32px;
+  line-height: 1.4;
+  letter-spacing: 3px;
   color: #ffd890;
   margin-bottom: 12px;
 }

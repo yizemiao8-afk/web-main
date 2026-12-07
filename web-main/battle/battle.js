@@ -251,6 +251,7 @@
 
       const def = entry.def;
       const scale = (this.cfg.scale || 2) * extraScale;
+      const anchorY = this.cfg.centered ? 0.5 : 1;
       context.save();
       context.globalAlpha = alpha;
       context.translate(Math.round(x + shakeX), Math.round(y));
@@ -264,7 +265,7 @@
         const im = entry.frameImgs[clamp(this.frame, 0, entry.frameImgs.length - 1)];
         const dw = im.naturalWidth * scale;
         const dh = im.naturalHeight * scale;
-        context.drawImage(im, -dw * 0.5, -dh, dw, dh);
+        context.drawImage(im, -dw * 0.5, -dh * anchorY, dw, dh);
       } else {
         const cols = def.cols || 1;
         const rows = def.rows || 1;
@@ -274,7 +275,7 @@
         const row = def.row != null ? def.row : Math.floor(this.frame / cols) % rows;
         const dw = fw * scale;
         const dh = fh * scale;
-        context.drawImage(entry.img, col * fw, row * fh, fw, fh, -dw * 0.5, -dh, dw, dh);
+        context.drawImage(entry.img, col * fw, row * fh, fw, fh, -dw * 0.5, -dh * anchorY, dw, dh);
       }
       context.restore();
       return true;
@@ -296,6 +297,10 @@
   const monster = {
     x: CFG.monster.x,
     y: CFG.monster.y,
+    targetX: CFG.monster.x,
+    moveFromX: CFG.monster.x,
+    moveElapsed: 0,
+    moving: false,
     hp: CFG.monster.maxHp || 3,
     maxHp: CFG.monster.maxHp || 3,
     alpha: 0,
@@ -713,6 +718,36 @@
     dlgUiEl.classList.add("hidden");
   }
 
+  // 每完成一个战斗阶段只推进一小段，移动期间插值，避免瞬移或持续贴身。
+  function advanceMonsterStep() {
+    if (monster.hp <= 0 || state === "monster_death") return;
+    const step = CFG.monster.stepX ?? 46;
+    const minX = CFG.monster.minX ?? 560;
+    const nextX = Math.max(minX, monster.targetX - step);
+    if (nextX === monster.targetX) return;
+    monster.moveFromX = monster.x;
+    monster.targetX = nextX;
+    monster.moveElapsed = 0;
+    monster.moving = true;
+  }
+
+  function updateMonsterApproach(dt) {
+    if (!monster.moving || monster.hp <= 0 || state === "monster_death") return;
+    monster.moveElapsed += dt;
+    const progress = clamp(monster.moveElapsed / (CFG.monster.moveDuration || 1.35), 0, 1);
+    const eased = progress * progress * (3 - 2 * progress);
+    monster.x = lerp(monster.moveFromX, monster.targetX, eased);
+
+    const actionLocked = (monsterAnim.current === "hurt" || monsterAnim.current === "attack") && !monsterAnim.finished;
+    if (progress < 1) {
+      if (!actionLocked && monsterAnim.current !== "walk") monsterAnim.play("walk");
+    } else {
+      monster.x = monster.targetX;
+      monster.moving = false;
+      if (monsterAnim.current === "walk") monsterAnim.play("idle");
+    }
+  }
+
   function resetBattle() {
     state = "intro";
     stateTime = 0;
@@ -740,6 +775,11 @@
     player.lanternBoost = 0;
     playerAnim.play("walk", { restart: true });
 
+    monster.x = CFG.monster.x;
+    monster.targetX = CFG.monster.x;
+    monster.moveFromX = CFG.monster.x;
+    monster.moveElapsed = 0;
+    monster.moving = false;
     monster.hp = monster.maxHp;
     monster.alpha = 0;
     monster.flash = 0;
@@ -779,6 +819,7 @@
   function enterStage1Align() {
     state = "stage1_align";
     stateTime = 0;
+    advanceMonsterStep(); // 召唤星盘完成
     astrolabe.ringAngle = 1.9; // 初始偏转约 108°
     astrolabe.aligned = false;
     astrolabe.alignedHold = 0;
@@ -792,6 +833,7 @@
   function enterStage1Pinch() {
     state = "stage1_pinch";
     stateTime = 0;
+    advanceMonsterStep(); // 第一次对齐完成
     astrolabe.aligned = true;
     astrolabe.ringAngle = 0;
     SFX.alignLock();
@@ -802,6 +844,7 @@
   function enterStage2Trace() {
     state = "stage2_trace";
     stateTime = 0;
+    advanceMonsterStep(); // 第一次攻击完成
     astrolabe.aligned = false;
     astrolabe.constellationIdx = 4;
     monster.shieldAlpha = 1;
@@ -818,6 +861,7 @@
   function enterStage2Pinch() {
     state = "stage2_pinch";
     stateTime = 0;
+    advanceMonsterStep(); // 三颗星轨全部点亮
     SFX.alignLock();
     setBanner("第二式 · 星轨连结", "三颗星节点全部点亮，击碎暗影盾！", "🤏", "拇指 + 食指捏合发动破盾斩！");
   }
@@ -825,6 +869,7 @@
   function enterStage3Align() {
     state = "stage3_align";
     stateTime = 0;
+    advanceMonsterStep(); // 第二次攻击完成
     astrolabe.nodes = [];
     astrolabe.ringAngle = -2.2; // 初始反向偏转约 -126°
     astrolabe.aligned = false;
@@ -838,6 +883,7 @@
   function enterStage3Charge() {
     state = "stage3_charge";
     stateTime = 0;
+    advanceMonsterStep(); // 终式对齐完成
     astrolabe.aligned = true;
     astrolabe.ringAngle = 0;
     astrolabe.charge = 0;
@@ -848,6 +894,7 @@
   function enterStage3Release() {
     state = "stage3_release";
     stateTime = 0;
+    advanceMonsterStep(); // 蓄力完成，终结击前最后靠近一次
     astrolabe.charge = 1;
     SFX.summon();
     setBanner("终式 · 灯火终结", "能量已满！向怪物释放最后的灯火！", "🖐", "张开手掌释放终结技！");
@@ -920,7 +967,8 @@
       isFinal ? 34 : 26
     );
 
-    if (monster.hp > 0) {
+    // 新素材没有受伤动作时保留当前待机/走动，仅用白光、震动和粒子反馈。
+    if (monster.hp > 0 && CFG.monster.animations.hurt) {
       monsterAnim.play("hurt", {
         restart: true,
         onComplete: () => { if (monster.hp > 0) monsterAnim.play("idle"); }
@@ -932,6 +980,11 @@
     state = "monster_death";
     stateTime = 0;
     clearTimeSec = Math.max(1, elapsedBattle);
+    monster.moving = false;
+    monster.targetX = monster.x;
+    monster.moveFromX = monster.x;
+    monster.lungeX = 0;
+    monster.alpha = 1;
     monster.dissolve = 0;
     monsterAnim.play("death", { restart: true });
     SFX.victory();
@@ -943,16 +996,16 @@
   function enterVictory() {
     state = "victory";
     stateTime = 0;
-    showDialogue("暗影散去了……只要这盏灯还亮着，我就能找到回去的路。");
-    setBanner("战斗胜利", `用时 ${clearTimeSec.toFixed(1)} 秒`, "", "");
+    showDialogue("暗影散去了……往右走，前往长明灯塔。");
+    setBanner("往右走 → 前往长明灯塔", `战斗完成 · 用时 ${clearTimeSec.toFixed(1)} 秒`, "", "");
   }
 
   function showVictoryCard() {
     state = "victory_card";
     stateTime = 0;
     hideDialogue();
-    resultTitleEl.textContent = "暗影溃散 · 灯火长明";
-    resultSubEl.textContent = `总用时 ${clearTimeSec.toFixed(1)} 秒 / 60 秒 · 已成功击退噬灯暗影`;
+    resultTitleEl.textContent = "往右走 → 前往长明灯塔";
+    resultSubEl.textContent = `战斗完成 · 总用时 ${clearTimeSec.toFixed(1)} 秒 / 60 秒`;
     resultBtnEl.textContent = window.parent !== window ? "🖐 张开手掌 / 点击返回灯芯镇" : "🖐 张开手掌 / 点击再战一次";
     resultOverlayEl.classList.remove("hidden");
   }
@@ -1069,19 +1122,21 @@
         return;
       }
 
-      // 怪物周期性暗影威慑动画（增强战斗感但不卡关）
+      // 保留暗影威慑反馈；没有攻击素材时不播放兜底动作，也不额外前冲。
       if (state !== "hero_attack") {
         monster.threatTimer += dt;
         if (monster.threatTimer >= 11.5) {
           monster.threatTimer = 0;
-          monster.lungeX = -38;
           screenShake = 6;
           SFX.monsterPulse();
           spawnParticles(monster.x - 45, monster.y - 90, 18, "#9b5eff", 80, 210, 0.35, 0.7);
-          monsterAnim.play("attack", {
-            restart: true,
-            onComplete: () => { if (monster.hp > 0) monsterAnim.play("idle"); }
-          });
+          if (CFG.monster.animations.attack) {
+            monster.lungeX = -38;
+            monsterAnim.play("attack", {
+              restart: true,
+              onComplete: () => { if (monster.hp > 0) monsterAnim.play("idle"); }
+            });
+          }
         }
       }
     }
@@ -1221,21 +1276,25 @@
       case "monster_death": {
         astrolabe.alpha = Math.max(0, astrolabe.alpha - dt * 0.75);
         astrolabe.scale += dt * 0.12;
-        monster.dissolve = clamp(stateTime / 2.2, 0, 1);
+        const deathDef = CFG.monster.animations.death || {};
+        const deathDuration = (deathDef.frameCount || 16) / (deathDef.fps || 17);
+        const deathFadeStart = deathDuration + 0.4;
+        // 16 帧死亡动画完整播放并短暂停留，然后才淡出。
+        monster.dissolve = clamp((stateTime - deathFadeStart) / 0.85, 0, 1);
         monster.alpha = Math.max(0, 1 - monster.dissolve);
-        if (stateTime < 1.8 && Math.random() < 0.7) {
+        if (stateTime < deathFadeStart + 0.85 && Math.random() < 0.7) {
           spawnParticles(
             monster.x + (Math.random() - 0.5) * 90,
             monster.y - 30 - Math.random() * 140,
             2, Math.random() < 0.5 ? "#ffd890" : "#c78cff", 20, 95, 0.6, 1.3, -45
           );
         }
-        if (stateTime >= 2.45) enterVictory();
+        if (stateTime >= deathFadeStart + 1.0) enterVictory();
         break;
       }
 
       case "victory": {
-        if (stateTime >= 1.2 && openPressed) showVictoryCard();
+        if ((stateTime >= 1.2 && openPressed) || stateTime >= 3.4) showVictoryCard();
         break;
       }
 
@@ -1248,7 +1307,8 @@
       }
     }
 
-    // 更新角色动画、落叶、粒子、斩击
+    // 更新怪物逐步逼近、角色动画、落叶、粒子、斩击
+    updateMonsterApproach(dt);
     playerAnim.update(dt);
     monsterAnim.update(dt);
 
