@@ -51,7 +51,7 @@ const MIN_HAND_INFERENCE_INTERVAL = 1000 / 15;
 const MAX_HAND_INFERENCE_INTERVAL = 1000 / 10;
 let handInferenceInterval = MIN_HAND_INFERENCE_INTERVAL;
 let started = false;
-let showCamera = false;
+let showCamera = true;
 
 async function loadGestureRecognizer() {
   setStatus("正在加载手势模型…");
@@ -135,12 +135,57 @@ function drawGestureInfo() {
   pop();
 }
 
+const CAMERA_HAND_PAIRS = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [0, 9], [9, 10], [10, 11], [11, 12],
+  [0, 13], [13, 14], [14, 15], [15, 16],
+  [0, 17], [17, 18], [18, 19], [19, 20],
+  [5, 9], [9, 13], [13, 17]
+];
+
+// 与战斗关一致：右下角 160×120 镜像画面，叠加 21 点手势骨架。
 function drawCamera() {
+  if (!video || !video.elt || video.elt.readyState < 2 || !showCamera) return;
+  const w = 160, h = 120;
+  const x = width - w - 16, y = height - h - 20;
   push();
-  translate(width, 0);
-  scale(-1, 1); // 镜像，像照镜子一样
-  tint(255, 70);
-  image(video, 0, 0, width, height);
+  drawingContext.beginPath();
+  drawingContext.rect(x, y, w, h);
+  drawingContext.clip();
+  noStroke();
+  fill(12, 14, 28, 220);
+  rect(x, y, w, h);
+  push();
+  translate(x + w, y);
+  scale(-1, 1);
+  drawingContext.globalAlpha = 0.68;
+  drawingContext.drawImage(video.elt, 0, 0, w, h);
+  pop();
+
+  stroke(255, 216, 144, 180);
+  strokeWeight(1.5);
+  for (const hand of hands) {
+    for (const [a, b] of CAMERA_HAND_PAIRS) {
+      const p = hand.points[a], q = hand.points[b];
+      line(x + p.x / width * w, y + p.y / height * h,
+           x + q.x / width * w, y + q.y / height * h);
+    }
+  }
+  noStroke();
+  fill(255, 232, 158, 235);
+  for (const hand of hands) {
+    for (const p of hand.points) {
+      circle(x + p.x / width * w, y + p.y / height * h, 4);
+    }
+  }
+  pop();
+
+  push();
+  noFill();
+  stroke(255, 216, 144, 100);
+  strokeWeight(1);
+  rect(x, y, w, h, 8);
   pop();
 }
 
@@ -385,7 +430,6 @@ function draw() {
   background(SKY_DEEP);
   updateParallax();
   drawBackground();
-  if (started && showCamera) drawCamera();
 
   // 3. 星星
   for (const s of stars) {
@@ -454,25 +498,30 @@ function draw() {
   // 7. 常驻操作指引：所有操作要求直接显示在画面里（星座显现 / 对话时隐藏）
   if (started && !summoned) drawGuide();
 
-  // 8. 通关对话（盖在最上层）
+  // 8. 通关对话
   if (dlgOpen) drawDlg();
+
+  // 9. 摄像头最后绘制：解密与通关对话期间都固定在右下角并显示骨架。
+  if (started && showCamera) drawCamera();
 }
 
-// 常驻操作指引（底部中央）：完整流程 + 辅助按键
+// 常驻操作指引：整体左移，避开右下角摄像头小窗。
 function drawGuide() {
   push();
+  const guideW = min(max(width - 220, 280), 880);
+  const guideX = 16 + guideW / 2;
   textFont("'Songti SC', 'STSong', 'SimSun', 'Microsoft YaHei', serif");
   textAlign(CENTER, BOTTOM);
   noStroke();
   rectMode(CENTER);
   fill(5, 18, 46, 130); // 淡底带，保证在星空上可读
-  rect(width / 2, height - 52, min(width - 40, 880), 56, 10);
+  rect(guideX, height - 52, guideW, 56, 10);
   fill(255, 224, 150, 235);
-  textSize(17);
-  text("🖐 张开手掌召唤星盘 → 🌀 拧动手掌对齐星座 → 🤏 捏合显现星座", width / 2, height - 56);
+  textSize(guideW < 650 ? 13 : 17);
+  text("🖐 张开手掌召唤星盘 → 🌀 拧动手掌对齐星座 → 🤏 捏合显现星座", guideX, height - 56);
   fill(220, 232, 255, 150);
-  textSize(13);
-  text("☝️ 食指向上点亮引导星 · ESC 手势教程 · V 摄像头画面 · I 手势信息", width / 2, height - 30);
+  textSize(guideW < 650 ? 10 : 13);
+  text("☝️ 食指向上点亮引导星 · ESC 手势教程 · V 摄像头画面 · I 手势信息", guideX, height - 30);
   pop();
 }
 
@@ -517,7 +566,7 @@ function drawDlg() {
   textAlign(RIGHT, BOTTOM);
   textSize(18);
   fill(255, 224, 150, blink);
-  text("🖐 张开手掌继续 ▼", width - 30, height - 22);
+  text("🖐 张开手掌继续 ▼", width - 210, height - 22);
   pop();
 }
 

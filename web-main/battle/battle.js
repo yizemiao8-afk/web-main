@@ -133,9 +133,9 @@
     };
   })();
 
-  // 战斗 BGM 与用户提供的命中音效；首次键盘 / 触屏交互时再次尝试解锁播放。
+  // 独立打开战斗页时在此播放 BGM；正式游戏嵌入 iframe 时由主页面统一播放，避免 autoplay 拦截与双重播放。
   let bgmAudio = null;
-  if (CFG.scene.bgm) {
+  if (CFG.scene.bgm && window.parent === window) {
     bgmAudio = new Audio(CFG.scene.bgm);
     bgmAudio.loop = true;
     bgmAudio.preload = "auto";
@@ -399,6 +399,7 @@
     indexY: H * 0.45,
     landmarks: null,
     fps: 0,
+    openSince: 0,          // 张掌起始时间戳：按真实时间计算，不受摄像头识别帧率影响
     openHold: 0,
     pinchHold: 0
   };
@@ -492,6 +493,7 @@
     handState.ready = false;
     handState.visible = false;
     handState.gesture = "NONE";
+    handState.openSince = 0;
     handState.openHold = 0;
     handState.pinchHold = 0;
     lastVideoTime = -1;
@@ -547,13 +549,15 @@
     handState.indexX = lerp(handState.indexX, mx, 0.35);
     handState.indexY = lerp(handState.indexY, my, 0.35);
 
-    // 模型手势与关键点几何判断互补，捏合始终优先
+    // 明确的张掌动作优先结束捏合；避免第三式蓄力后被捏合迟滞锁住。
     const recognized = recognizedGesture && recognizedGesture.score >= 0.6
       ? recognizedGesture.categoryName
       : null;
+    const confidentOpen = recognized === "Open_Palm" && extCount >= 3;
+    if (confidentOpen) handState.isPinching = false;
     if (handState.isPinching) {
       handState.gesture = "PINCH";
-    } else if (recognized === "Open_Palm" || extCount >= 4) {
+    } else if (confidentOpen || recognized === "Open_Palm" || extCount >= 4) {
       handState.gesture = "OPEN_PALM";
     } else if (recognized === "Pointing_Up" || (indexExt && !ringExt && !pinkyExt)) {
       handState.gesture = "POINT";
@@ -561,7 +565,15 @@
       handState.gesture = "OTHER";
     }
 
-    handState.openHold = handState.gesture === "OPEN_PALM" ? handState.openHold + dt : 0;
+    // openHold 使用真实时间戳；识别只有 10fps 时也能在下一渲染帧及时响应。
+    const openNow = performance.now();
+    if (handState.gesture === "OPEN_PALM") {
+      if (!handState.openSince) handState.openSince = openNow;
+      handState.openHold = (openNow - handState.openSince) / 1000;
+    } else {
+      handState.openSince = 0;
+      handState.openHold = 0;
+    }
     handState.pinchHold = handState.gesture === "PINCH" ? handState.pinchHold + dt : 0;
   }
 
@@ -600,6 +612,7 @@
       handState.isPinching = false;
       handState.prevPalmAngle = null;
       handState.palmDelta = 0;
+      handState.openSince = 0;
       handState.openHold = 0;
       handState.pinchHold = 0;
     }
@@ -1041,7 +1054,9 @@
     hideDialogue();
     resultTitleEl.textContent = "往右走 → 前往长明灯塔";
     resultSubEl.textContent = `战斗完成 · 总用时 ${clearTimeSec.toFixed(1)} 秒 / 60 秒`;
-    resultBtnEl.textContent = window.parent !== window ? "🖐 张开手掌 / 点击返回灯芯镇" : "🖐 张开手掌 / 点击再战一次";
+    const embedded = window.parent !== window;
+    resultBtnEl.textContent = embedded ? "正在前往长明灯塔…" : "🖐 张开手掌 / 点击再战一次";
+    resultBtnEl.disabled = embedded;
     resultOverlayEl.classList.remove("hidden");
   }
 
@@ -1176,7 +1191,10 @@
       }
     }
 
-    // 统一读取手势/键鼠事件
+    // 统一读取手势/键鼠事件；两次摄像头识别之间也按真实时间更新张掌时长。
+    if (handState.visible && handState.gesture === "OPEN_PALM" && handState.openSince) {
+      handState.openHold = (performance.now() - handState.openSince) / 1000;
+    }
     const openPressed = handState.openHold >= 0.25 || kbOpenTrigger || pointer.justClicked;
     const pinchPressed = handState.gesture === "PINCH" || kbPinchTrigger || pointer.justClicked;
     const pinchHeld = handState.gesture === "PINCH" || keys["KeyJ"] || keys["KeyE"] || pointer.down;
@@ -1289,7 +1307,7 @@
       }
 
       case "stage3_release": {
-        const burstOpen = (handState.visible && handState.openHold >= 0.14) || kbOpenTrigger || pointer.justClicked;
+        const burstOpen = (handState.visible && handState.gesture === "OPEN_PALM" && handState.openHold >= 0.06) || kbOpenTrigger || pointer.justClicked;
         if (burstOpen) triggerHeroAttack(3, "monster_death");
         break;
       }
@@ -1333,7 +1351,11 @@
         break;
       }
 
-      case "victory_card":
+      case "victory_card": {
+        // 正式游戏胜利后无需再点“返回”；独立战斗页保留手动再战。
+        if (window.parent !== window && stateTime >= 1.6) finishOrRetry();
+        break;
+      }
       case "timeout": {
         if (stateTime >= 0.8 && (handState.openHold >= 0.35 || kbOpenTrigger)) {
           finishOrRetry();

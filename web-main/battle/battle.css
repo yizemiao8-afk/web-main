@@ -159,10 +159,10 @@ html, body {
   50% { transform: translateX(-50%) scale(1.03); box-shadow: 0 0 32px rgba(255, 216, 144, 0.6); }
 }
 
-/* ===== 底部操作提示 ===== */
+/* ===== 底部操作提示（右侧避开摄像头）===== */
 #controls-tip {
   position: absolute;
-  left: 190px; right: 24px; bottom: 14px;
+  left: 24px; right: 200px; bottom: 14px;
   text-align: center;
   font-size: 14px;
   color: rgba(220, 230, 255, 0.62);
@@ -176,10 +176,10 @@ kbd {
   font-size: 12px;
 }
 
-/* ===== 摄像头小窗 ===== */
+/* ===== 右下角摄像头小窗与 21 点手势骨架 ===== */
 #cam-wrap {
   position: absolute;
-  left: 16px; top: 508px;
+  right: 16px; top: 508px;
   width: 160px; height: 120px;
   border-radius: 8px;
   overflow: hidden;
@@ -199,9 +199,13 @@ kbd {
   opacity: 0.68;
 }
 
+#cam-overlay { pointer-events: none; }
+
 #gesture-status {
   position: absolute;
-  left: 18px; top: 484px;
+  right: 18px; top: 484px;
+  max-width: 660px;
+  text-align: right;
   font-size: 13px;
   color: rgba(255, 224, 160, 0.85);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
@@ -264,7 +268,7 @@ kbd {
 
 #dlg-next {
   position: absolute;
-  left: 91%; top: 89%;
+  right: 200px; left: auto; top: 89%;
   color: #ffd890;
   font-size: 22px;
   animation: blink 1.4s infinite;

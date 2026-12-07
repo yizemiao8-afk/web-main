@@ -55,8 +55,11 @@
     <button id="btn-light" class="hidden">点灯</button>
     <div id="touch-hint" class="hidden">按住左 / 右半屏移动 · 上滑跳跃 · 靠近路灯点「点灯」</div>
 
-    <!-- 摄像头手势控制：小窗预览 + 状态提示（按 C 可隐藏小窗） -->
-    <video id="cam-preview" autoplay muted playsinline></video>
+    <!-- 摄像头手势控制：右下角小窗 + 21 点手势骨架 + 状态提示 -->
+    <div id="cam-wrap">
+      <video id="cam-preview" autoplay muted playsinline></video>
+      <canvas id="cam-overlay" width="160" height="120"></canvas>
+    </div>
     <div id="gesture-status"></div>
 
     <!-- 手势调试面板（按 V 开关） -->
@@ -78,7 +81,7 @@
 <iframe id="puzzle-frame" class="hidden" allow="camera" title="星盘解密"></iframe>
 
 <!-- 第二场景：手势星盘战斗关卡与场景转场层 -->
-<iframe id="battle-frame" class="hidden" allow="camera" title="星盘战斗"></iframe>
+<iframe id="battle-frame" class="hidden" allow="camera; autoplay" title="星盘战斗"></iframe>
 <div id="scene-fade"></div>
 
 <script src="js/tiles.js"></script>

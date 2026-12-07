@@ -9,10 +9,31 @@ window.BattleBridge = (() => {
     onBattleVictory: null   // 击败怪物后的剧情回调
   };
 
+  // 嵌入 iframe 的战斗页没有独立用户激活时，浏览器会拦截其中的音频。
+  // 正式流程改由主页面播放；主页面已有的首次点击 / 键盘交互可同时解锁音乐。
+  const battleBgm = new Audio("assets/bgm/dark-forest-battle.mp3");
+  battleBgm.loop = true;
+  battleBgm.preload = "auto";
+  battleBgm.volume = 0.42;
+
+  function playBattleBgm() {
+    if (!battleActive || !battleBgm.paused) return;
+    battleBgm.play().catch(() => {
+      // 若浏览器仍要求实体交互，下一次点击 / 按键会自动重试，不影响手势战斗。
+    });
+  }
+
+  function stopBattleBgm() {
+    battleBgm.pause();
+    battleBgm.currentTime = 0;
+  }
+
   function getEl(id) { return document.getElementById(id); }
 
   function init(options = {}) {
     hooks = { ...hooks, ...options };
+    window.addEventListener("pointerdown", playBattleBgm);
+    window.addEventListener("keydown", playBattleBgm);
     window.addEventListener("message", (event) => {
       const data = event.data;
       if (!data || typeof data !== "object") return;
@@ -43,6 +64,7 @@ window.BattleBridge = (() => {
   function enterBattle() {
     if (battleActive || battleCompleted) return;
     battleActive = true;
+    playBattleBgm();
 
     const fade = getEl("scene-fade");
     const frame = getEl("battle-frame");
@@ -54,6 +76,7 @@ window.BattleBridge = (() => {
 
       if (frame) {
         frame.onload = () => {
+          playBattleBgm();
           if (frame.contentWindow) frame.contentWindow.focus();
         };
         frame.src = "battle/battle.html";
@@ -79,6 +102,7 @@ window.BattleBridge = (() => {
       }
       window.focus();
       battleActive = false;
+      stopBattleBgm();
       if (victory) battleCompleted = true;
 
       if (victory && typeof hooks.onBattleVictory === "function") {
@@ -136,6 +160,7 @@ window.BattleBridge = (() => {
     updateAndDrawRightEdge,
     enterBattle,
     isBattleActive: () => battleActive,
-    isBattleCompleted: () => battleCompleted
+    isBattleCompleted: () => battleCompleted,
+    isBgmPlaying: () => battleActive && !battleBgm.paused
   };
 })();

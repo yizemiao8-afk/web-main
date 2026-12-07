@@ -106,7 +106,7 @@ html, body {
 }
 #dlg-next {
   position: absolute;
-  left: 94%; top: 90%;
+  right: 200px; left: auto; top: 90%;
   color: rgba(255,255,255,.8);
   font-size: 22px;
   animation: dlgblink 1.4s infinite;
@@ -211,7 +211,7 @@ html, body {
 /* ===== 触屏控件（虚拟坐标系内，随 #ui 缩放） ===== */
 #btn-light {
   position: absolute;
-  left: 1010px; top: 508px;
+  left: 840px; top: 508px;
   width: 110px; height: 110px;
   border-radius: 50%;
   border: 2px solid rgba(255, 200, 110, .9);
@@ -229,7 +229,7 @@ html, body {
 
 #touch-hint {
   position: absolute;
-  left: 0; right: 0; bottom: 18px;
+  left: 0; right: 190px; bottom: 18px;
   text-align: center;
   color: rgba(255, 255, 255, .65);
   font-size: 18px;
@@ -240,25 +240,37 @@ html, body {
   pointer-events: none;
 }
 
-/* ===== 摄像头手势控制：小窗预览 + 状态提示 ===== */
-#cam-preview {
+/* ===== 摄像头手势控制：右下角小窗 + 21 点骨架 + 状态提示 ===== */
+#cam-wrap {
   position: absolute;
-  left: 16px; top: 508px;
+  right: 16px; top: 508px;
   width: 160px; height: 120px;
-  transform: scaleX(-1);          /* 镜像显示，与体感方向一致 */
-  opacity: .55;
   border-radius: 8px;
-  object-fit: cover;
-  background: #101018;
+  overflow: hidden;
+  border: 1px solid rgba(255, 216, 144, .35);
+  background: rgba(12, 14, 28, .8);
   pointer-events: none;
 }
+#cam-preview, #cam-overlay {
+  position: absolute;
+  inset: 0;
+  width: 160px; height: 120px;
+  object-fit: cover;
+}
+#cam-preview {
+  transform: scaleX(-1);          /* 镜像显示，与体感方向一致 */
+  opacity: .68;
+}
+#cam-overlay { pointer-events: none; }
 #gesture-status {
   position: absolute;
-  left: 18px; top: 486px;
-  color: rgba(255, 255, 255, .6);
-  font-size: 14px;
+  right: 18px; top: 484px;
+  max-width: 520px;
+  text-align: right;
+  color: rgba(255, 224, 160, .85);
+  font-size: 13px;
   letter-spacing: 1px;
-  text-shadow: 0 1px 3px rgba(0,0,0,.8);
+  text-shadow: 0 1px 3px rgba(0,0,0,.95);
   transition: opacity .8s;
   pointer-events: auto;   /* 失败时可点击重试 */
   cursor: pointer;

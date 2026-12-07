@@ -153,8 +153,36 @@ window.addEventListener("pointercancel", endTouchPointer);
  *   ☝️ Pointing_Up（边沿） → 跳跃
  *   👍 Thumb_Up（边沿）    → 靠近路灯时打开星盘解密
  * 按 C 切换摄像头小窗显隐。星盘小游戏打开期间主页面暂停识别（摄像头让给 iframe）。 */
+const camWrap = document.getElementById("cam-wrap");
 const camVideo = document.getElementById("cam-preview");
+const camOverlayCtx = document.getElementById("cam-overlay").getContext("2d");
 const gestureStatus = document.getElementById("gesture-status");
+const MAIN_HAND_PAIRS = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [0, 9], [9, 10], [10, 11], [11, 12],
+  [0, 13], [13, 14], [14, 15], [15, 16],
+  [0, 17], [17, 18], [18, 19], [19, 20],
+  [5, 9], [9, 13], [13, 17]
+];
+function drawMainCamSkeleton(lm) {
+  camOverlayCtx.clearRect(0, 0, 160, 120);
+  if (!lm) return;
+  camOverlayCtx.strokeStyle = "rgba(255,216,144,.78)";
+  camOverlayCtx.lineWidth = 1.5;
+  camOverlayCtx.beginPath();
+  for (const [a, b] of MAIN_HAND_PAIRS) {
+    camOverlayCtx.moveTo((1 - lm[a].x) * 160, lm[a].y * 120);
+    camOverlayCtx.lineTo((1 - lm[b].x) * 160, lm[b].y * 120);
+  }
+  camOverlayCtx.stroke();
+  camOverlayCtx.fillStyle = "#ffe89e";
+  for (const p of lm) {
+    camOverlayCtx.beginPath();
+    camOverlayCtx.arc((1 - p.x) * 160, p.y * 120, 2, 0, Math.PI * 2);
+    camOverlayCtx.fill();
+  }
+}
 let recognizer = null;
 let gestureReady = false;
 let gestureEvt = null;        // 本帧刚出现的手势名（边沿触发），主循环末尾清除
@@ -170,7 +198,8 @@ function gestureFail(msg, err) {
   gestureReady = false;
   gestureStatus.style.opacity = 1; // 失败信息不淡出，留给用户看
   gestureStatus.textContent = msg + "（点此处重试）";
-  camVideo.classList.add("hidden");
+  camWrap.classList.add("hidden");
+  drawMainCamSkeleton(null);
 }
 
 async function initGestures() {
@@ -190,7 +219,7 @@ async function initGestures() {
     camVideo.srcObject = stream;
     await camVideo.play().catch(() => {});
     stream.getVideoTracks()[0].addEventListener("ended", () => gestureFail("⚠ 摄像头已断开"));
-    camVideo.classList.remove("hidden");
+    camWrap.classList.remove("hidden");
   } catch (err) {
     const name = err && err.name;
     if (name === "NotAllowedError") return gestureFail("⚠ 摄像头权限被拒绝：点地址栏左侧图标允许摄像头，然后刷新", err);
@@ -284,10 +313,12 @@ function updateGestures() {
     return;
   }
   gdFrames++; // 调试面板用：识别帧率计数
+  const mainLandmarks = res.landmarks && res.landmarks[0];
+  drawMainCamSkeleton(mainLandmarks || null);
   const g = res.gestures && res.gestures[0] && res.gestures[0][0];
   gdRawName = g ? g.categoryName : null; // 原始识别结果（含低于阈值的）
   gdRawScore = g ? g.score : 0;
-  gdX = (res.landmarks && res.landmarks[0]) ? 1 - res.landmarks[0][9].x : null; // 中指根，镜像到玩家视角
+  gdX = mainLandmarks ? 1 - mainLandmarks[9].x : null; // 中指根，镜像到玩家视角
   const name = g && g.score >= 0.65 ? g.categoryName : null;
   if (name && name !== lastMainGesture &&
       (name === "Open_Palm" || name === "Pointing_Up" || name === "Thumb_Up")) {
@@ -327,7 +358,7 @@ function updateGestureDebug() {
   const now = performance.now();
   if (now - gdFpsT >= 1000) { gdFps = gdFrames; gdFrames = 0; gdFpsT = now; }
   if (!gestureReady) {
-    gdGesture.textContent = "手势识别未就绪（看左下角状态条）";
+    gdGesture.textContent = "手势识别未就绪（看右下角状态条）";
     gdEvent.textContent = "触发：—";
     gdDot.style.display = "none";
     gdMoveEl.textContent = "移动：—";
@@ -351,7 +382,7 @@ function updateGestureDebug() {
 // C 键：切换摄像头小窗 / 状态显隐
 window.addEventListener("keydown", (e) => {
   if (e.code === "KeyC") {
-    camVideo.classList.toggle("hidden");
+    camWrap.classList.toggle("hidden");
     gestureStatus.classList.toggle("hidden");
   }
 });
@@ -1163,13 +1194,14 @@ const lighthouseScene = {
     const heroMoving = this.phase === "walk" && this.moving;
     const heroSheet = heroMoving ? IMG.lighthouseHeroRun : IMG.lighthouseHeroIdle;
     const heroFrame = Math.floor(this.animTime * (heroMoving ? 9 : 11)) % (heroMoving ? 6 : 12);
-    // Godot 中姐姐贴图朝右；这里水平翻转，让她面朝左侧走来的烬。
-    this.drawActor(IMG.lighthouseSisterIdle, sisterFrame, this.sisterX, this.py, 2.12, true);
+    // Godot 原场景中姐姐比主角高 57px；上移后脚底落在石台上，不再陷入地下。
+    const sisterY = this.py - 58;
+    this.drawActor(IMG.lighthouseSisterIdle, sisterFrame, this.sisterX, sisterY, 2.12, true);
     this.drawActor(heroSheet, heroFrame, this.px, this.py, 2.16, this.faceLeft);
 
     drawLight(this.px + (this.faceLeft ? -42 : 42), this.py + 34, 105, 92,
       "rgb(255,196,110)", 2.2 + this.reunionGlow * 1.1);
-    drawLight(this.sisterX - 42, this.py + 34, 110, 96,
+    drawLight(this.sisterX - 42, sisterY + 34, 110, 96,
       "rgb(255,215,151)", 2.0 + this.reunionGlow * 1.2);
     if (this.reunionGlow > 0) {
       drawLight((this.px + this.sisterX) / 2, this.py - 25, 180, 145,
@@ -1228,8 +1260,6 @@ const endingScene = {
     BGM.cg.currentTime = 0;
     BGM.cg.volume = audioUnlocked ? this.bgmTarget : 0;
     BGM.cg.play().catch(() => {});
-    camVideo.classList.add("hidden");
-    gestureStatus.classList.add("hidden");
     lastMainGesture = null; gestureEvt = null; gestureMove = 0;
   },
 
