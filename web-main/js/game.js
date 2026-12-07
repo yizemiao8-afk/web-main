@@ -20,6 +20,11 @@ const imageManifest = {
   title: "assets/menu/title.webp",
   cg1: "assets/cg/1.webp", cg2: "assets/cg/2.webp", cg3: "assets/cg/3.webp", cg4: "assets/cg/4.webp",
   cg5: "assets/cg/5.webp", cg6: "assets/cg/6.webp", cg7: "assets/cg/7.webp", cg8: "assets/cg/8.webp",
+  reunionCG: "assets/cg/reunion.png",
+  lighthouseBG: "assets/lighthouse/background.png",
+  lighthouseHeroIdle: "assets/lighthouse/hero-idle.png",
+  lighthouseHeroRun: "assets/lighthouse/hero-run.png",
+  lighthouseSisterIdle: "assets/lighthouse/sister-idle.png",
 };
 const menuSeq = []; // 35 帧菜单背景动画
 for (let i = 0; i < 35; i++) imageManifest["seq" + i] = `assets/menu/seq/${String(i).padStart(2, "0")}.webp`;
@@ -393,6 +398,7 @@ const layers = {
   menu: document.getElementById("menu-ui"),
   cg: document.getElementById("cg-ui"),
   dialogue: document.getElementById("dialogue-ui"),
+  ending: document.getElementById("ending-ui"),
 };
 function showLayer(name) {
   for (const k in layers) layers[k].classList.toggle("hidden", k !== name);
@@ -1006,6 +1012,286 @@ window.addEventListener("keydown", (e) => {
 });
 
 /* =====================================================================
+ * 终章：长明灯塔 · 姐妹团聚
+ * 使用用户 Godot 工程的背景、主角待机/奔跑与姐姐待机动画。
+ * 战斗胜利 → 靠近姐姐 → 两句对话 → 团聚 CG → 游戏结束。
+ * ===================================================================== */
+const REUNION_LINES = [
+  { name: "烬", text: "姐姐，我终于找到你了！你看，我把灯光带回来了。" },
+  { name: "炘", text: "我就知道你会来。灯火亮着，我们就一起回家。" },
+];
+
+const lighthouseScene = {
+  px: 150, py: 500, sisterX: 845,
+  phase: "walk", time: 0, animTime: 0, fadeIn: 0,
+  moving: false, faceLeft: false, reunionGlow: 0,
+  dlg: null, stars: [],
+
+  enter() {
+    showLayer(null);
+    clearMainInput();
+    SFX.steps.pause();
+    BGM.level.pause();
+    lightButton.classList.add("hidden");
+    touchHint.classList.add("hidden");
+    this.px = 150; this.py = 500;
+    this.phase = "walk"; this.time = 0; this.animTime = 0; this.fadeIn = 0;
+    this.moving = false; this.faceLeft = false; this.reunionGlow = 0; this.dlg = null;
+    lastMainGesture = null; gestureEvt = null; gestureMove = 0; camLastTime = -1;
+    // 固定星尘，避免每帧创建对象；位置由确定性的正弦序列生成。
+    this.stars = [];
+    for (let i = 0; i < 30; i++) {
+      this.stars.push({
+        x: 30 + ((Math.sin(i * 91.17) + 1) * 0.5) * (VW - 60),
+        y: 70 + ((Math.sin(i * 37.41 + 2) + 1) * 0.5) * 390,
+        r: 1 + (i % 3) * 0.55,
+        phase: i * 0.73,
+      });
+    }
+  },
+
+  nearSister() { return this.sisterX - this.px <= 172; },
+
+  startDialogue() {
+    if (this.phase !== "walk" || !this.nearSister()) return;
+    this.phase = "dialogue";
+    this.moving = false; this.faceLeft = false;
+    this.dlg = { line: 0, chars: 0, typing: true, waitInput: false };
+    this.reunionGlow = 0;
+    showLayer("dialogue");
+    const portrait = document.getElementById("dlg-portrait");
+    portrait.style.display = "none"; // 保留场景中的两位像素角色，不用单人立绘遮挡姐姐。
+    const nameEl = document.getElementById("dlg-name");
+    const textEl = document.getElementById("dlg-text");
+    nameEl.style.left = "150px";
+    textEl.style.left = "150px";
+    textEl.style.width = "852px";
+    nameEl.textContent = REUNION_LINES[0].name;
+    nameEl.style.color = "#ffd890";
+    textEl.textContent = "";
+    document.getElementById("dlg-next").style.visibility = "hidden";
+  },
+
+  advanceDialogue() {
+    const d = this.dlg;
+    if (!d || this.phase !== "dialogue") return;
+    const current = REUNION_LINES[d.line];
+    if (d.typing) {
+      d.chars = current.text.length;
+      d.typing = false; d.waitInput = true;
+      document.getElementById("dlg-text").textContent = current.text;
+      document.getElementById("dlg-next").style.visibility = "visible";
+      return;
+    }
+    if (!d.waitInput) return;
+    d.line++;
+    if (d.line >= REUNION_LINES.length) {
+      this.dlg = null;
+      switchScene(endingScene);
+      return;
+    }
+    d.chars = 0; d.typing = true; d.waitInput = false;
+    const next = REUNION_LINES[d.line];
+    document.getElementById("dlg-name").textContent = next.name;
+    document.getElementById("dlg-name").style.color = next.name === "炘" ? "#dec8ff" : "#ffd890";
+    document.getElementById("dlg-text").textContent = "";
+    document.getElementById("dlg-next").style.visibility = "hidden";
+  },
+
+  update(dt) {
+    this.time += dt;
+    this.animTime += dt;
+    this.fadeIn = Math.min(1, this.fadeIn + dt / 1.1);
+
+    if (this.phase === "walk") {
+      let dir = (actionDown("right") ? 1 : 0) - (actionDown("left") ? 1 : 0) + touchCtl.move + gestureMove;
+      dir = Math.max(-1, Math.min(1, dir));
+      this.moving = dir !== 0;
+      if (dir !== 0) {
+        this.px = Math.max(105, Math.min(this.sisterX - 100, this.px + dir * 230 * dt));
+        this.faceLeft = dir < 0;
+      }
+      const interact = clickPressed || actionPressed("light") || pressed["Enter"] ||
+        gestureEvt === "Open_Palm" || gestureEvt === "Thumb_Up";
+      if (this.time > 0.55 && this.nearSister() && interact) this.startDialogue();
+    } else if (this.phase === "dialogue" && this.dlg) {
+      this.reunionGlow = Math.min(1, this.reunionGlow + dt / 1.4);
+      const d = this.dlg;
+      const current = REUNION_LINES[d.line];
+      if (d.typing) {
+        d.chars = Math.min(current.text.length, d.chars + dt * 22);
+        if (d.chars >= current.text.length) {
+          d.typing = false; d.waitInput = true;
+          document.getElementById("dlg-next").style.visibility = "visible";
+        }
+      }
+      document.getElementById("dlg-text").textContent = current.text.slice(0, Math.floor(d.chars));
+      if (clickPressed || actionPressed("light") || pressed["Enter"] ||
+          gestureEvt === "Open_Palm" || gestureEvt === "Thumb_Up") this.advanceDialogue();
+    }
+  },
+
+  drawActor(sheet, frame, x, y, scale, flip) {
+    if (!sheet) return;
+    const sx = (frame % 4) * 128, sy = Math.floor(frame / 4) * 128;
+    const w = 128 * scale, h = 128 * scale;
+    ctx.save();
+    ctx.translate(x, y);
+    if (flip) ctx.scale(-1, 1);
+    ctx.drawImage(sheet, sx, sy, 128, 128, -w / 2, -h / 2, w, h);
+    ctx.restore();
+  },
+
+  draw() {
+    ctx.fillStyle = "#09091a";
+    ctx.fillRect(0, 0, VW, VH);
+    if (IMG.lighthouseBG) ctx.drawImage(IMG.lighthouseBG, 0, 0, VW, VH);
+
+    // 漂浮灯火与灯塔呼吸光，让结局场景在待机时也保持动态。
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const p of this.stars) {
+      const driftY = ((p.y - this.time * 7 - 50) % 430 + 430) % 430 + 50;
+      ctx.globalAlpha = 0.18 + 0.18 * (0.5 + 0.5 * Math.sin(this.time * 2 + p.phase));
+      ctx.fillStyle = "#ffe5a6";
+      ctx.beginPath(); ctx.arc(p.x, driftY, p.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    drawLight(576, 142, 180, 150, "rgb(255,211,151)", 0.65 + Math.sin(this.time * 1.7) * 0.12);
+
+    const sisterFrame = Math.floor(this.animTime * 9) % 6;
+    const heroMoving = this.phase === "walk" && this.moving;
+    const heroSheet = heroMoving ? IMG.lighthouseHeroRun : IMG.lighthouseHeroIdle;
+    const heroFrame = Math.floor(this.animTime * (heroMoving ? 9 : 11)) % (heroMoving ? 6 : 12);
+    // Godot 中姐姐贴图朝右；这里水平翻转，让她面朝左侧走来的烬。
+    this.drawActor(IMG.lighthouseSisterIdle, sisterFrame, this.sisterX, this.py, 2.12, true);
+    this.drawActor(heroSheet, heroFrame, this.px, this.py, 2.16, this.faceLeft);
+
+    drawLight(this.px + (this.faceLeft ? -42 : 42), this.py + 34, 105, 92,
+      "rgb(255,196,110)", 2.2 + this.reunionGlow * 1.1);
+    drawLight(this.sisterX - 42, this.py + 34, 110, 96,
+      "rgb(255,215,151)", 2.0 + this.reunionGlow * 1.2);
+    if (this.reunionGlow > 0) {
+      drawLight((this.px + this.sisterX) / 2, this.py - 25, 180, 145,
+        "rgb(255,224,176)", this.reunionGlow * 1.5);
+    }
+
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.shadowColor = "rgba(0,0,0,.9)";
+    ctx.shadowBlur = 8;
+    if (this.phase === "walk") {
+      ctx.fillStyle = "rgba(7,7,24,.46)";
+      ctx.fillRect(0, 0, VW, 102);
+      ctx.fillStyle = "#ffe3a6";
+      ctx.font = 'bold 28px "Microsoft YaHei", sans-serif';
+      ctx.fillText("长明灯塔", VW / 2, 42);
+      ctx.fillStyle = "rgba(255,255,255,.9)";
+      ctx.font = '20px "Microsoft YaHei", sans-serif';
+      ctx.fillText(this.nearSister() ? "姐姐就在眼前，靠近并与她对话" : "往右走 → 找到姐姐", VW / 2, 78);
+      if (this.nearSister()) {
+        const pulse = 0.76 + 0.24 * Math.sin(this.time * 4);
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = "#fff0bd";
+        ctx.font = 'bold 22px "Microsoft YaHei", sans-serif';
+        ctx.fillText(isTouchDevice ? "点击 / 👍 与姐姐对话" : "E / 点击 / 👍 与姐姐对话", this.sisterX - 38, 290);
+      }
+    } else {
+      ctx.fillStyle = "rgba(255,232,176,.92)";
+      ctx.font = 'bold 25px "Microsoft YaHei", sans-serif';
+      ctx.fillText("灯火重逢 · 姐妹团聚", VW / 2, 56);
+    }
+    ctx.restore();
+
+    if (this.fadeIn < 1) {
+      ctx.fillStyle = `rgba(0,0,0,${1 - easeInOutSine(this.fadeIn)})`;
+      ctx.fillRect(0, 0, VW, VH);
+    }
+  },
+};
+
+/* ---------- 团聚 CG 与游戏结束 ---------- */
+const endingUI = document.getElementById("ending-ui");
+const endingRestart = document.getElementById("ending-restart");
+const endingScene = {
+  bgm: BGM.cg, bgmTarget: 0.62,
+  phase: "cg", time: 0, cgTime: 0, fadeIn: 0, restarting: false,
+
+  enter() {
+    showLayer("ending");
+    endingUI.classList.remove("show-end");
+    this.phase = "cg"; this.time = 0; this.cgTime = 0; this.fadeIn = 0; this.restarting = false;
+    endingRestart.disabled = false;
+    clearMainInput();
+    SFX.steps.pause();
+    BGM.level.pause();
+    BGM.cg.currentTime = 0;
+    BGM.cg.volume = audioUnlocked ? this.bgmTarget : 0;
+    BGM.cg.play().catch(() => {});
+    camVideo.classList.add("hidden");
+    gestureStatus.classList.add("hidden");
+    lastMainGesture = null; gestureEvt = null; gestureMove = 0;
+  },
+
+  restart() {
+    if (this.restarting) return;
+    this.restarting = true;
+    endingRestart.disabled = true;
+    location.reload();
+  },
+
+  update(dt) {
+    this.time += dt;
+    if (this.phase === "cg") {
+      this.cgTime += dt;
+      this.fadeIn = Math.min(1, this.fadeIn + dt / 1.25);
+      // CG 完整展示 8 秒后自动收场，不会因未再次点击而卡住。
+      if (this.time >= 8) {
+        this.phase = "fade"; this.time = 0;
+        fadeVolume(BGM.cg, 0, 1.2);
+      }
+    } else if (this.phase === "fade") {
+      this.cgTime += dt;
+      if (this.time >= 1.3) {
+        this.phase = "end"; this.time = 0;
+        BGM.cg.pause();
+        endingUI.classList.add("show-end");
+      }
+    } else if (this.phase === "end" && this.time > 0.8 &&
+               (pressed["Enter"] || pressed["Space"] || gestureEvt === "Open_Palm")) {
+      this.restart();
+    }
+  },
+
+  draw() {
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, VW, VH);
+    const im = IMG.reunionCG;
+    if (im) {
+      const zoom = 1 + Math.min(1, this.cgTime / 8) * 0.025;
+      const scale = Math.max(VW / im.width, VH / im.height) * zoom;
+      const w = im.width * scale, h = im.height * scale;
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(im, (VW - w) / 2, (VH - h) / 2, w, h);
+      ctx.restore();
+    }
+    let dark = 0.58;
+    if (this.phase === "cg") dark = 1 - easeInOutSine(this.fadeIn);
+    else if (this.phase === "fade") dark = easeInOutSine(Math.min(1, this.time / 1.3));
+    if (dark > 0) {
+      ctx.fillStyle = `rgba(0,0,0,${dark})`;
+      ctx.fillRect(0, 0, VW, VH);
+    }
+  },
+};
+
+endingRestart.addEventListener("click", (e) => {
+  e.stopPropagation();
+  endingScene.restart();
+});
+
+/* =====================================================================
  * 场景管理 + 主循环
  * ===================================================================== */
 let currentScene = null;
@@ -1034,12 +1320,12 @@ function pauseMainGame() {
   recognizer = null;
 }
 
-function resumeMainGame() {
+function resumeMainGame(restoreLevelAudio = true) {
   mainGamePaused = false;
   clearMainInput();
   camLastTime = -1;
   lastMainGesture = null;
-  if (currentScene === levelScene && audioUnlocked) {
+  if (restoreLevelAudio && currentScene === levelScene && audioUnlocked) {
     fadeVolume(BGM.level, levelScene.bgmTarget, 0.8);
   }
   initGestures();
@@ -1052,8 +1338,9 @@ BattleBridge.init({
     console.info("战斗关卡通关，用时:", levelScene.battleClearTime, "秒");
   },
   onExitBattle: (victory) => {
-    resumeMainGame();
-    if (victory && currentScene === levelScene) levelScene.showCtrlHint();
+    resumeMainGame(!victory);
+    if (victory) switchScene(lighthouseScene);
+    else if (currentScene === levelScene) levelScene.showCtrlHint();
   },
 });
 

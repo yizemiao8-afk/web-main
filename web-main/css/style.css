@@ -113,6 +113,101 @@ html, body {
 }
 @keyframes dlgblink { 0%,100% { opacity: .9; } 50% { opacity: .15; } }
 
+/* ===== 终章：团聚 CG 与游戏结束 ===== */
+#ending-cg-caption {
+  position: absolute;
+  left: 180px; right: 180px; bottom: 42px;
+  padding: 22px 30px 20px;
+  text-align: center;
+  color: #fff4d7;
+  background: linear-gradient(90deg, transparent, rgba(8,8,24,.7) 18%, rgba(8,8,24,.7) 82%, transparent);
+  text-shadow: 0 2px 8px #000;
+  opacity: 1;
+  transition: opacity .7s ease;
+}
+.ending-kicker {
+  color: #e8c989;
+  font-size: 17px;
+  letter-spacing: 5px;
+  text-transform: uppercase;
+}
+#ending-cg-text {
+  margin-top: 10px;
+  font-size: 26px;
+  letter-spacing: 2px;
+}
+#ending-card {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 480px;
+  padding: 42px 46px 34px;
+  transform: translate(-50%, -47%);
+  text-align: center;
+  color: #fff5df;
+  border: 1px solid rgba(255,218,148,.48);
+  border-radius: 8px;
+  background: linear-gradient(145deg, rgba(18,17,39,.94), rgba(7,9,24,.96));
+  box-shadow: 0 24px 90px rgba(0,0,0,.6), inset 0 0 45px rgba(255,207,120,.045);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .8s ease, transform .8s ease, visibility .8s;
+}
+#ending-card h1 {
+  margin: 18px 0 12px;
+  color: #ffe4a8;
+  font-size: 48px;
+  font-weight: 500;
+  letter-spacing: 10px;
+  text-indent: 10px;
+  text-shadow: 0 0 25px rgba(255,204,119,.25);
+}
+#ending-card p {
+  color: rgba(255,244,218,.86);
+  font-size: 20px;
+  line-height: 1.8;
+  letter-spacing: 2px;
+}
+.ending-divider {
+  width: 90px; height: 1px;
+  margin: 22px auto;
+  background: linear-gradient(90deg, transparent, #d8b66f, transparent);
+}
+#ending-card .ending-thanks {
+  color: rgba(235,232,224,.72);
+  font-size: 17px;
+  letter-spacing: 1px;
+}
+#ending-restart {
+  min-width: 190px;
+  margin-top: 28px;
+  padding: 12px 28px;
+  color: #2a1c0b;
+  border: 1px solid #ffe2a1;
+  border-radius: 3px;
+  background: linear-gradient(#ffe9b8, #d9b66f);
+  font: bold 18px "Microsoft YaHei", sans-serif;
+  letter-spacing: 4px;
+  text-indent: 4px;
+  pointer-events: auto;
+  cursor: pointer;
+  box-shadow: 0 5px 22px rgba(255,198,99,.16);
+}
+#ending-restart:hover { filter: brightness(1.1); }
+#ending-restart:active { transform: translateY(1px); }
+#ending-restart:disabled { opacity: .55; cursor: wait; }
+.ending-key-hint {
+  margin-top: 13px;
+  color: rgba(255,255,255,.4);
+  font-size: 13px;
+  letter-spacing: 1px;
+}
+#ending-ui.show-end #ending-cg-caption { opacity: 0; }
+#ending-ui.show-end #ending-card {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, -50%);
+}
+
 /* ===== 触屏控件（虚拟坐标系内，随 #ui 缩放） ===== */
 #btn-light {
   position: absolute;

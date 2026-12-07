@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>灯芯镇最后的灯 · Demo</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -24,13 +25,30 @@
       <div id="cg-hint">点击继续...</div>
     </div>
 
-    <!-- 点灯剧情对话（视觉小说式） -->
+    <!-- 点灯 / 姐妹团聚剧情对话（视觉小说式） -->
     <div id="dialogue-ui" class="layer hidden">
       <div id="dlg-band"></div>
       <img id="dlg-portrait" src="assets/portrait/jin.webp" alt="烬">
       <div id="dlg-name">烬</div>
       <div id="dlg-text"></div>
       <div id="dlg-next">🖐 ▼</div>
+    </div>
+
+    <!-- 终章：团聚 CG 字幕与游戏结束画面 -->
+    <div id="ending-ui" class="layer hidden">
+      <div id="ending-cg-caption">
+        <div class="ending-kicker">长明灯塔 · 终章</div>
+        <div id="ending-cg-text">只要灯亮着，我们就能找到彼此。</div>
+      </div>
+      <div id="ending-card">
+        <div class="ending-kicker">灯芯镇最后的灯</div>
+        <h1>游戏结束</h1>
+        <p>烬与炘 · 姐妹团聚</p>
+        <div class="ending-divider"></div>
+        <p class="ending-thanks">愿每一盏灯，都能照亮回家的路。<br>感谢游玩</p>
+        <button id="ending-restart" type="button">重新开始</button>
+        <div class="ending-key-hint">Enter / 🖐 张开手掌</div>
+      </div>
     </div>
 
     <!-- 触屏控件（在 #ui 内随画面统一缩放；点灯按钮仅触屏设备显示） -->
