@@ -18,8 +18,10 @@ window.BATTLE_CONFIG = {
   scene: {
     portrait: "../assets/portrait/jin_calm.webp",
     bgImage: "../assets/battle/dark-forest.png",
-    bgm: "",
-    bgmVolume: 0.45
+    bgm: "../assets/bgm/dark-forest-battle.mp3",
+    bgmVolume: 0.42,
+    impactSfx: "../assets/sfx/combat-impact.mp3",
+    impactVolume: 0.85
   },
 
   // Godot 素材使用 128×128 帧，锚点与原场景一样位于帧中央。

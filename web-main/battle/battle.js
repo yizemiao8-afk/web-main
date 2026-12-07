@@ -133,12 +133,33 @@
     };
   })();
 
-  // 可选 BGM
+  // 战斗 BGM 与用户提供的命中音效；首次键盘 / 触屏交互时再次尝试解锁播放。
   let bgmAudio = null;
   if (CFG.scene.bgm) {
     bgmAudio = new Audio(CFG.scene.bgm);
     bgmAudio.loop = true;
-    bgmAudio.volume = CFG.scene.bgmVolume ?? 0.45;
+    bgmAudio.preload = "auto";
+    bgmAudio.volume = CFG.scene.bgmVolume ?? 0.42;
+  }
+  let impactAudio = null;
+  if (CFG.scene.impactSfx) {
+    impactAudio = new Audio(CFG.scene.impactSfx);
+    impactAudio.preload = "auto";
+    impactAudio.volume = CFG.scene.impactVolume ?? 0.85;
+  }
+  function startBattleBgm() {
+    if (bgmAudio && bgmAudio.paused) bgmAudio.play().catch(() => {});
+  }
+  function unlockBattleAudio() {
+    SFX.unlock();
+    startBattleBgm();
+  }
+  function playImpactSound() {
+    if (!impactAudio) return;
+    try {
+      if (impactAudio.readyState >= 1) impactAudio.currentTime = 0;
+      impactAudio.play().catch(() => {});
+    } catch (_) {}
   }
 
   // ===== 通用精灵动作模组播放器（支持精灵表 / 多帧数组 / 自动兜底）=====
@@ -339,7 +360,8 @@
   }));
 
   const particles = [];
-  const slashes = [];
+  const projectiles = [];
+  const impactBursts = [];
   const floatTexts = [];
 
   function spawnParticles(x, y, count, color, speedMin, speedMax, lifeMin = 0.4, lifeMax = 1.0, gravity = 0) {
@@ -618,8 +640,7 @@
   let paused = false;
 
   window.addEventListener("keydown", (e) => {
-    SFX.unlock();
-    if (bgmAudio && bgmAudio.paused) bgmAudio.play().catch(() => {});
+    unlockBattleAudio();
     keys[e.code] = true;
 
     if (e.code === "Escape") {
@@ -648,8 +669,7 @@
   });
 
   canvas.addEventListener("pointerdown", () => {
-    SFX.unlock();
-    if (bgmAudio && bgmAudio.paused) bgmAudio.play().catch(() => {});
+    unlockBattleAudio();
     pointer.down = true;
     pointer.justClicked = true;
   });
@@ -801,7 +821,8 @@
     astrolabe.nodes = [];
 
     particles.length = 0;
-    slashes.length = 0;
+    projectiles.length = 0;
+    impactBursts.length = 0;
     floatTexts.length = 0;
 
     updateHpUI();
@@ -932,11 +953,14 @@
       }
     });
 
-    // 斩击 / 光束视觉特效
-    slashes.push({
+    // 梭形魔法弹在 0.38 秒抵达怪物，与伤害、音效和命中爆发同帧发生。
+    projectiles.push({
       power,
       t: 0,
-      dur: isFinal ? 1.1 : 0.65,
+      travel: 0.38,
+      dur: isFinal ? 1.25 : 0.82,
+      seed: Math.random() * Math.PI * 2,
+      arc: isFinal ? 18 : 42,
       x0: player.x + 55,
       y0: player.y - 78,
       x1: monster.x - 10,
@@ -959,9 +983,16 @@
     monster.shieldAlpha = 0;
     hitStop = isFinal ? 0.13 : 0.08;
     screenShake = isFinal ? 20 : 11;
-    flashOverlay = isFinal ? 0.72 : 0.3;
+    flashOverlay = isFinal ? 0.38 : 0.16;
 
-    SFX.monsterHurt();
+    playImpactSound();
+    impactBursts.push({
+      x: monster.x - 10,
+      y: monster.y - 95,
+      t: 0,
+      dur: isFinal ? 1.05 : 0.78,
+      power: attackSpec.power
+    });
     spawnParticles(monster.x, monster.y - 95, isFinal ? 85 : 42, "#ffd890", 90, isFinal ? 380 : 260, 0.45, 1.25);
     spawnParticles(monster.x, monster.y - 95, isFinal ? 55 : 24, "#d38aff", 70, 290, 0.5, 1.3);
     addFloatText(
@@ -1335,9 +1366,13 @@
       if (p.life >= p.maxLife) particles.splice(i, 1);
     }
 
-    for (let i = slashes.length - 1; i >= 0; i--) {
-      slashes[i].t += dt;
-      if (slashes[i].t >= slashes[i].dur) slashes.splice(i, 1);
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+      projectiles[i].t += dt;
+      if (projectiles[i].t >= projectiles[i].dur) projectiles.splice(i, 1);
+    }
+    for (let i = impactBursts.length - 1; i >= 0; i--) {
+      impactBursts[i].t += dt;
+      if (impactBursts[i].t >= impactBursts[i].dur) impactBursts.splice(i, 1);
     }
 
     for (let i = floatTexts.length - 1; i >= 0; i--) {
@@ -1535,121 +1570,192 @@
     ctx.restore();
   }
 
-  // ===== 绘制十二星座星盘与星轨节点 =====
-  function drawAstrolabe(time) {
-    if (astrolabe.alpha <= 0.01) return;
-    const { cx, cy, radius } = astrolabe;
+  // ===== 与点灯关卡统一的金色十二星座星盘 =====
+  const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
+  const ASTRO_MOTES = Array.from({ length: 22 }, (_, i) => ({
+    rr: 0.22 + ((i * 37) % 89) / 100,
+    a0: i * 2.399963,
+    spd: (i % 2 ? -1 : 1) * (0.08 + (i % 5) * 0.025),
+    tw: i * 0.83,
+    sz: 1.5 + (i % 4) * 0.55
+  }));
 
+  function astroRing(r, rgb, width, alpha) {
+    const layers = [[5, 0.08], [2.2, 0.24], [1, 0.9], [0.4, 0.8]];
+    for (const [mult, a] of layers) {
+      ctx.strokeStyle = mult === 0.4 ? `rgba(255, 246, 220, ${alpha * a})` : `rgba(${rgb}, ${alpha * a})`;
+      ctx.lineWidth = Math.max(0.6, width * mult);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  function astroLine(x1, y1, x2, y2, rgb, width, alpha) {
+    const layers = [[5, 0.08], [2.2, 0.24], [1, 0.9], [0.4, 0.8]];
+    for (const [mult, a] of layers) {
+      ctx.strokeStyle = mult === 0.4 ? `rgba(255, 246, 220, ${alpha * a})` : `rgba(${rgb}, ${alpha * a})`;
+      ctx.lineWidth = Math.max(0.6, width * mult);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+  }
+
+  function astroEllipseArc(rx, ry, rotation, a0, a1, rgb, width, alpha) {
+    for (const [mult, a] of [[4, 0.10], [1.8, 0.3], [1, 0.95]]) {
+      ctx.strokeStyle = `rgba(${rgb}, ${alpha * a})`;
+      ctx.lineWidth = width * mult;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, rotation, a0, a1);
+      ctx.stroke();
+    }
+  }
+
+  function astroGlyph(text, x, y, size, rotation, alpha, hot = false, roman = false) {
     ctx.save();
-    ctx.globalAlpha = astrolabe.alpha;
-    ctx.translate(cx, cy);
-    ctx.scale(astrolabe.scale, astrolabe.scale);
-
-    // 星盘中心微光
-    const coreGlow = ctx.createRadialGradient(0, 0, 8, 0, 0, radius * 1.45);
-    coreGlow.addColorStop(0, astrolabe.aligned ? "rgba(255, 224, 130, 0.36)" : "rgba(128, 170, 255, 0.22)");
-    coreGlow.addColorStop(1, "rgba(128, 170, 255, 0)");
-    ctx.fillStyle = coreGlow;
-    ctx.beginPath();
-    ctx.arc(0, 0, radius * 1.45, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 外圈（固定十二星座盘）
-    ctx.strokeStyle = astrolabe.aligned ? "rgba(255, 225, 130, 0.95)" : "rgba(216, 200, 255, 0.65)";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, radius, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 0, radius - 26, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.font = "16px Georgia, serif";
+    ctx.translate(x, y);
+    ctx.rotate(rotation);
+    ctx.globalAlpha = clamp(alpha, 0, 1);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    for (let i = 0; i < 12; i++) {
-      const a = -Math.PI / 2 + (i * Math.PI * 2) / 12;
-      ctx.strokeStyle = "rgba(216, 200, 255, 0.28)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * (radius - 26), Math.sin(a) * (radius - 26));
-      ctx.lineTo(Math.cos(a) * radius, Math.sin(a) * radius);
-      ctx.stroke();
-
-      const isTarget = i === 0;
-      ctx.fillStyle = isTarget ? "#ffe388" : "rgba(220, 226, 255, 0.62)";
-      ctx.fillText(ZODIAC[i], Math.cos(a) * (radius - 13), Math.sin(a) * (radius - 13));
+    ctx.font = `${roman ? "" : "bold "}${size}px ${roman ? "Georgia" : "'Segoe UI Symbol', 'Noto Sans Symbols 2', serif"}`;
+    if (hot) {
+      ctx.shadowColor = "rgba(255, 214, 120, 0.9)";
+      ctx.shadowBlur = size * 0.30;
     }
-
-    // 顶部目标星门指示三角
-    ctx.fillStyle = "#ffe388";
-    ctx.beginPath();
-    ctx.moveTo(0, -radius - 16);
-    ctx.lineTo(-9, -radius - 2);
-    ctx.lineTo(9, -radius - 2);
-    ctx.closePath();
-    ctx.fill();
-
-    // 中圈（由手掌旋转的十二星座盘）
-    ctx.save();
-    ctx.rotate(astrolabe.ringAngle);
-    ctx.strokeStyle = astrolabe.aligned ? "#fff2aa" : "#ffd27f";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, radius - 34, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 0, radius - 60, 0, Math.PI * 2);
-    ctx.stroke();
-
-    for (let i = 0; i < 12; i++) {
-      const a = -Math.PI / 2 + (i * Math.PI * 2) / 12;
-      ctx.fillStyle = i === 0 ? "#fff6be" : "rgba(255, 218, 150, 0.72)";
-      ctx.fillText(ZODIAC[i], Math.cos(a) * (radius - 47), Math.sin(a) * (radius - 47));
-    }
-
-    // 中圈高亮对齐光印（对准顶部星门即完成对齐）
-    ctx.fillStyle = "#fff5b5";
-    ctx.beginPath();
-    ctx.arc(0, -(radius - 34), 8, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillStyle = hot ? "#fff8df" : "#ffda86";
+    ctx.fillText(text, 0, 0);
+    if (hot) ctx.fillText(text, 0, 0);
     ctx.restore();
+  }
 
-    // 内圈装饰星纹
+  function drawAstrolabe(time) {
+    if (astrolabe.alpha <= 0.01) return;
+    const { cx, cy, radius: R } = astrolabe;
+    const A = astrolabe.alpha;
+    const gold = astrolabe.aligned ? 1 : 0;
+    const pulse = 0.84 + 0.16 * Math.sin(time * 2.4);
+    const boost = 1 + gold * 0.18;
+    const step = Math.PI * 2 / 12;
+    const rotM = astrolabe.ringAngle;
+    const rotI = astrolabe.innerSpin + astrolabe.ringAngle * 0.22;
+    const eyeRgb = gold ? "255, 224, 150" : "130, 185, 255";
+
     ctx.save();
-    ctx.rotate(-astrolabe.innerSpin);
-    ctx.strokeStyle = "rgba(255, 220, 150, 0.35)";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const a = (i * Math.PI) / 3;
-      const a2 = ((i + 2) * Math.PI) / 3;
-      ctx.moveTo(Math.cos(a) * 62, Math.sin(a) * 62);
-      ctx.lineTo(Math.cos(a2) * 62, Math.sin(a2) * 62);
-    }
-    ctx.stroke();
-    ctx.restore();
+    ctx.translate(cx, cy);
+    const breath = 1 + (0.008 + gold * 0.012) * Math.sin(time * 3);
+    ctx.scale(astrolabe.scale * breath, astrolabe.scale * breath);
+    ctx.globalCompositeOperation = "lighter";
 
-    // 第三阶段捏合蓄力进度圆环
+    const coreGlow = ctx.createRadialGradient(0, 0, 8, 0, 0, R * 1.48);
+    coreGlow.addColorStop(0, gold ? `rgba(255, 224, 130, ${0.28 * A})` : `rgba(128, 170, 255, ${0.18 * A})`);
+    coreGlow.addColorStop(0.65, `rgba(255, 196, 90, ${0.055 * A * pulse})`);
+    coreGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = coreGlow;
+    ctx.fillRect(-R * 1.5, -R * 1.5, R * 3, R * 3);
+
+    // 外圈星座、罗马刻度与十二道放射刻线。
+    astroRing(R, "255, 200, 95", 2.2, A * 0.72 * pulse * boost);
+    astroRing(R * 0.94, "255, 200, 95", 1.5, A * 0.58 * pulse * boost);
+    astroRing(R * 0.76, "255, 200, 95", 1, A * 0.46 * pulse * boost);
+    for (let k = 0; k < 12; k++) {
+      const a = -Math.PI / 2 + (k + 0.5) * step;
+      astroLine(Math.cos(a) * R * 0.76, Math.sin(a) * R * 0.76,
+        Math.cos(a) * R * 1.04, Math.sin(a) * R * 1.04,
+        "255, 205, 100", 1, A * 0.38 * pulse * boost);
+    }
+    for (let k = 0; k < 12; k++) {
+      const a = -Math.PI / 2 + k * step;
+      astroGlyph(ROMAN[k], Math.cos(a) * R * 0.82, Math.sin(a) * R * 0.82,
+        R * 0.07, a + Math.PI / 2, A * 0.42 * pulse, false, true);
+      const hot = k === 0;
+      astroGlyph(ZODIAC[k], Math.cos(a) * R * 0.94, Math.sin(a) * R * 0.94,
+        R * (k === 0 ? 0.14 : 0.112), a + Math.PI / 2,
+        A * (k === 0 ? 1 : 0.76) * pulse * boost, hot);
+    }
+
+    // 第二圈星座随手势旋转；与点灯版相同，使用独立的环层与金色符号。
+    astroRing(R * 1.08, "255, 214, 120", 1.2, A * 0.55 * pulse * boost);
+    astroRing(R * 1.22, "255, 214, 120", 1.2, A * 0.55 * pulse * boost);
+    for (let k = 0; k < 12; k++) {
+      const a = -Math.PI / 2 + k * step + rotM;
+      const hot = k === 0;
+      astroGlyph(ZODIAC[k], Math.cos(a) * R * 1.15, Math.sin(a) * R * 1.15,
+        R * (k === 0 ? 0.125 : 0.088), a + Math.PI / 2,
+        A * (k === 0 ? 0.98 : 0.58) * pulse * boost, hot);
+    }
+    const targetA = -Math.PI / 2 + rotM;
+    drawFourPointStar(Math.cos(targetA) * R * 1.15, Math.sin(targetA) * R * 1.15,
+      5 + gold * 4, "#fff4c2", A * (0.7 + gold * 0.3), time * 0.8);
+    if (gold) {
+      astroLine(0, -R * 0.99, 0, -R * 1.29, "255, 230, 160", 1.2, A * 0.8);
+      drawFourPointStar(0, -R * 1.28, 9, "#fff5c9", A, time);
+    }
+
+    // 中心“灯眼”：十二束光、双层椭圆弧与瞳孔亮芯。
+    for (let k = 0; k < 12; k++) {
+      const a = rotI + k * step;
+      astroLine(Math.cos(a) * R * 0.17, Math.sin(a) * R * 0.17,
+        Math.cos(a) * R * 0.58, Math.sin(a) * R * 0.58,
+        eyeRgb, 0.8, A * 0.22 * pulse * boost);
+    }
+    astroEllipseArc(R * 1.04, R * 0.5, rotI * 0.6, Math.PI * 0.10, Math.PI * 0.90,
+      eyeRgb, 1.6, A * 0.5 * pulse * boost);
+    astroEllipseArc(R * 1.04, R * 0.5, rotI * 0.6, Math.PI * 1.10, Math.PI * 1.90,
+      eyeRgb, 1.6, A * 0.5 * pulse * boost);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = gold ? `rgba(72, 46, 12, ${0.62 * A})` : `rgba(10, 24, 64, ${0.62 * A})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalCompositeOperation = "lighter";
+    astroRing(R * 0.38, eyeRgb, 2, A * 0.75 * pulse * boost);
+    astroRing(R * 0.30, eyeRgb, 1.2, A * 0.55 * pulse * boost);
+    const pupil = ctx.createRadialGradient(-R * 0.04, -R * 0.05, 0, 0, 0, R * 0.24);
+    pupil.addColorStop(0, `rgba(255, 252, 244, ${0.95 * A})`);
+    pupil.addColorStop(0.22, gold ? `rgba(255, 224, 150, ${0.65 * A})` : `rgba(130, 185, 255, ${0.52 * A})`);
+    pupil.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = pupil;
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+    drawFourPointStar(0, 0, R * 0.09, "#fffcef", A * 0.9, -time * 0.35);
+
+    // 终式蓄力继续使用原来的判定，只将表现统一成灯眼聚光。
     if (state === "stage3_charge" || state === "stage3_release") {
-      ctx.strokeStyle = "#fff1a8";
-      ctx.lineWidth = 7;
+      ctx.strokeStyle = `rgba(255, 241, 168, ${0.9 * A})`;
+      ctx.lineWidth = 6;
       ctx.beginPath();
-      ctx.arc(0, 0, 50, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * astrolabe.charge);
+      ctx.arc(0, 0, R * 0.46, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * astrolabe.charge);
       ctx.stroke();
-
-      ctx.fillStyle = `rgba(255, 232, 145, ${0.25 + astrolabe.charge * 0.65})`;
+      const chargeGlow = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 0.34);
+      chargeGlow.addColorStop(0, `rgba(255, 252, 225, ${(0.35 + astrolabe.charge * 0.6) * A})`);
+      chargeGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = chargeGlow;
       ctx.beginPath();
-      ctx.arc(0, 0, 14 + astrolabe.charge * 28 + Math.sin(time * 16) * 3, 0, Math.PI * 2);
+      ctx.arc(0, 0, R * (0.18 + astrolabe.charge * 0.16), 0, Math.PI * 2);
       ctx.fill();
     }
 
+    for (const m of ASTRO_MOTES) {
+      const a = m.a0 + time * m.spd;
+      const x = Math.cos(a) * R * m.rr;
+      const y = Math.sin(a) * R * m.rr;
+      const tw = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(time * 4 + m.tw));
+      ctx.fillStyle = `rgba(255, 214, 120, ${0.24 * tw * A})`;
+      ctx.beginPath();
+      ctx.arc(x, y, m.sz * 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      drawFourPointStar(x, y, m.sz * 1.8, "#fff6dc", tw * A, a);
+    }
     ctx.restore();
 
-    // 第二阶段：3 颗星节点连线与引导星
+    // 第二阶段：3 颗星节点连线与引导星，保留原有坐标和触发范围。
     if (astrolabe.nodes.length > 0 && (state === "stage2_trace" || state === "stage2_pinch")) {
       ctx.save();
-      // 已点亮星轨连线
+      ctx.globalCompositeOperation = "lighter";
       ctx.strokeStyle = "rgba(255, 232, 140, 0.9)";
       ctx.lineWidth = 4;
       ctx.beginPath();
@@ -1673,20 +1779,20 @@
         ctx.beginPath();
         ctx.arc(n.x, n.y, r * 2.2, 0, Math.PI * 2);
         ctx.fill();
-
         ctx.fillStyle = n.lit ? "#fff8cc" : isNext ? "#9ef3ff" : "#9aa6d8";
         ctx.beginPath();
         ctx.arc(n.x, n.y, n.lit ? 10 : 8, 0, Math.PI * 2);
         ctx.fill();
-
+        if (n.lit) drawFourPointStar(n.x, n.y, 21, "#fff3b0", 0.75, time + idx);
+        ctx.globalCompositeOperation = "source-over";
         ctx.fillStyle = "#0a1028";
         ctx.font = "bold 13px sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(String(idx + 1), n.x, n.y + 0.5);
+        ctx.globalCompositeOperation = "lighter";
       });
 
-      // 食指 / 鼠标引导星光
       if (state === "stage2_trace") {
         const gx = handState.visible ? handState.indexX : pointer.x;
         const gy = handState.visible ? handState.indexY : pointer.y;
@@ -1698,6 +1804,7 @@
         ctx.beginPath();
         ctx.arc(gx, gy, 34, 0, Math.PI * 2);
         ctx.fill();
+        drawFourPointStar(gx, gy, 10, "#fff9d8", 0.9, time);
       }
       ctx.restore();
     }
@@ -1736,51 +1843,187 @@
     ctx.restore();
   }
 
-  // ===== 绘制主角攻击斩击 / 终结光束特效 =====
-  function drawSlashes() {
-    for (const s of slashes) {
-      const p = clamp(s.t / s.dur, 0, 1);
-      const isFinal = s.power >= 3;
+  // ===== 参考用户动图绘制的梭形魔法弹与命中爆发 =====
+  const MAGIC_PALETTES = {
+    1: { tail: "rgba(255, 149, 64, 0)", trail: "rgba(255, 178, 74, 0.72)", mid: "#ffd77e", core: "#fffdf0", aura: "rgba(255, 145, 55, 0.42)", rune: "#fff0a6" },
+    2: { tail: "rgba(73, 170, 255, 0)", trail: "rgba(74, 222, 255, 0.72)", mid: "#70e7ff", core: "#f5ffff", aura: "rgba(70, 145, 255, 0.46)", rune: "#d4fbff" },
+    3: { tail: "rgba(190, 109, 255, 0)", trail: "rgba(255, 200, 95, 0.78)", mid: "#ffe28a", core: "#ffffff", aura: "rgba(255, 190, 80, 0.52)", rune: "#fff7d1" }
+  };
+
+  function drawFourPointStar(x, y, r, color, alpha = 1, rotation = 0) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rotation);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      const rr = i % 2 === 0 ? r : r * 0.16;
+      const px = Math.cos(a) * rr, py = Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawMagicProjectile(s) {
+    const raw = clamp(s.t / s.travel, 0, 1);
+    const q = raw * raw * (3 - 2 * raw);
+    const hx = lerp(s.x0, s.x1, q);
+    const hy = lerp(s.y0, s.y1, q) - Math.sin(q * Math.PI) * s.arc;
+    const angle = Math.atan2((s.y1 - s.y0) - Math.cos(q * Math.PI) * Math.PI * s.arc, s.x1 - s.x0);
+    const fade = s.t <= s.travel ? 1 : clamp(1 - (s.t - s.travel) / 0.28, 0, 1);
+    const isFinal = s.power >= 3;
+    const size = isFinal ? 1.26 : s.power === 2 ? 1.08 : 1;
+    const length = isFinal ? 188 : 148;
+    const pal = MAGIC_PALETTES[s.power];
+
+    ctx.save();
+    ctx.translate(hx, hy);
+    ctx.rotate(angle);
+    ctx.scale(size, size);
+    ctx.globalCompositeOperation = "lighter";
+
+    const auraR = isFinal ? 72 : 64;
+    const aura = ctx.createRadialGradient(8, 0, 0, 8, 0, auraR);
+    aura.addColorStop(0, pal.aura);
+    aura.addColorStop(0.45, pal.trail);
+    aura.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.globalAlpha = fade * 0.38;
+    ctx.fillStyle = aura;
+    ctx.fillRect(-auraR, -auraR, auraR * 2, auraR * 2);
+
+    // 梭形弹体：尾部收束，前部饱满，末端是明亮的魔法核心。
+    const body = ctx.createLinearGradient(-length, 0, 40, 0);
+    body.addColorStop(0, pal.tail);
+    body.addColorStop(0.48, pal.trail);
+    body.addColorStop(0.84, pal.mid);
+    body.addColorStop(1, pal.core);
+    ctx.globalAlpha = fade * 0.9;
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.moveTo(-length, 0);
+    ctx.bezierCurveTo(-length * 0.62, -4, -48, -23, 7, -18);
+    ctx.bezierCurveTo(27, -15, 39, -6, 40, 0);
+    ctx.bezierCurveTo(28, 14, 4, 21, -22, 15);
+    ctx.bezierCurveTo(-70, 9, -108, 3, -length, 0);
+    ctx.fill();
+
+    // 三层能量尾迹，保留动图中细长、流线型的轮廓。
+    ctx.lineCap = "round";
+    for (let i = 0; i < 3; i++) {
+      ctx.globalAlpha = fade * (0.12 + i * 0.17);
+      ctx.strokeStyle = i === 2 ? pal.core : pal.mid;
+      ctx.lineWidth = 12 - i * 4;
+      ctx.beginPath();
+      ctx.moveTo(-length * 0.94, 0);
+      ctx.bezierCurveTo(-length * 0.58, Math.sin(s.t * 12 + s.seed + i) * 8, -42, -5 + i * 4, 25, 0);
+      ctx.stroke();
+    }
+
+    // 环绕弹体的能量圈与符文，随飞行时间旋转而不是静态贴图。
+    for (let i = 0; i < 3; i++) {
       ctx.save();
-      if (isFinal) {
-        const beamH = (1 - p * 0.65) * 96;
-        const grad = ctx.createLinearGradient(s.x0, s.y0, s.x1, s.y1);
-        grad.addColorStop(0, "rgba(255, 248, 196, 0.95)");
-        grad.addColorStop(0.55, "rgba(255, 206, 102, 0.92)");
-        grad.addColorStop(1, "rgba(255, 255, 255, 0)");
-        ctx.strokeStyle = grad;
-        ctx.lineCap = "round";
-        ctx.lineWidth = beamH;
-        ctx.globalAlpha = 1 - p * 0.85;
+      ctx.translate(-48 + i * 29 + Math.sin(s.t * 9 + s.seed + i) * 4, 0);
+      ctx.rotate(Math.sin(s.t * 7 + i) * 0.32);
+      ctx.globalAlpha = fade * (0.32 + i * 0.12);
+      ctx.strokeStyle = pal.rune;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 8, 25 - i * 3, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (let i = 0; i < 4; i++) {
+      const rx = -112 + i * 29;
+      const ry = Math.sin(s.t * 10 + s.seed + i * 1.7) * 9;
+      drawFourPointStar(rx, ry, i % 2 ? 4 : 6, pal.rune, fade * 0.8, s.t * 2 + i);
+    }
+
+    const core = ctx.createRadialGradient(18, 0, 0, 18, 0, 30);
+    core.addColorStop(0, pal.core);
+    core.addColorStop(0.32, pal.mid);
+    core.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.arc(18, 0, 30, 0, Math.PI * 2);
+    ctx.fill();
+    drawFourPointStar(27, 0, isFinal ? 18 : 15, pal.core, fade, 0);
+    ctx.restore();
+  }
+
+  function drawMagicProjectiles() {
+    for (const s of projectiles) drawMagicProjectile(s);
+  }
+
+  function drawImpactBursts() {
+    for (const b of impactBursts) {
+      const p = clamp(b.t / b.dur, 0, 1);
+      const fade = 1 - p;
+      const isFinal = b.power >= 3;
+      const pal = MAGIC_PALETTES[b.power];
+      const radius = (isFinal ? 176 : 112) * (0.22 + p * 0.78);
+
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.globalCompositeOperation = "lighter";
+
+      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+      glow.addColorStop(0, pal.core);
+      glow.addColorStop(0.18, pal.aura);
+      glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.globalAlpha = fade * 0.72;
+      ctx.fillStyle = glow;
+      ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+
+      // 双重冲击波与旋转符文魔法阵。
+      for (let k = 0; k < 2; k++) {
+        ctx.globalAlpha = fade * (0.75 - k * 0.25);
+        ctx.strokeStyle = k === 0 ? pal.core : pal.mid;
+        ctx.lineWidth = Math.max(1, (isFinal ? 7 : 4) * fade - k);
         ctx.beginPath();
-        ctx.moveTo(s.x0, s.y0);
-        ctx.lineTo(lerp(s.x0, s.x1 + 140, Math.min(1, p * 3.2)), s.y1);
-        ctx.stroke();
-
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = beamH * 0.36;
-        ctx.stroke();
-      } else {
-        const headT = Math.min(1, p * 2.5);
-        const tailT = Math.max(0, p * 2.5 - 0.55);
-        const hx = lerp(s.x0, s.x1, headT);
-        const hy = lerp(s.y0, s.y1, headT) - Math.sin(headT * Math.PI) * 54;
-        const tx = lerp(s.x0, s.x1, tailT);
-        const ty = lerp(s.y0, s.y1, tailT) - Math.sin(tailT * Math.PI) * 54;
-
-        ctx.strokeStyle = s.power === 2 ? "#9ef4ff" : "#ffe28a";
-        ctx.lineWidth = 14 * (1 - p * 0.6);
-        ctx.lineCap = "round";
-        ctx.globalAlpha = 1 - p;
-        ctx.beginPath();
-        ctx.moveTo(tx, ty);
-        ctx.lineTo(hx, hy);
-        ctx.stroke();
-
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 5 * (1 - p * 0.6);
+        ctx.arc(0, 0, radius * (0.72 + k * 0.28), 0, Math.PI * 2);
         ctx.stroke();
       }
+      ctx.save();
+      ctx.rotate(p * (isFinal ? 2.4 : -1.8));
+      const runeR = radius * 0.55;
+      ctx.strokeStyle = pal.rune;
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 12; i++) {
+        const a = i * Math.PI / 6;
+        ctx.globalAlpha = fade * (i % 2 ? 0.42 : 0.85);
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * (runeR - 5), Math.sin(a) * (runeR - 5));
+        ctx.lineTo(Math.cos(a) * (runeR + 9), Math.sin(a) * (runeR + 9));
+        ctx.stroke();
+        if (i % 3 === 0) drawFourPointStar(Math.cos(a) * runeR, Math.sin(a) * runeR, 5, pal.rune, fade, a);
+      }
+      ctx.restore();
+
+      // 放射状魔法光束与星芒碎片。
+      ctx.lineCap = "round";
+      for (let i = 0; i < 14; i++) {
+        const a = i * Math.PI * 2 / 14 + b.power * 0.17;
+        const inner = 18 + p * 26;
+        const outer = 28 + p * (isFinal ? 164 : 108) * (0.76 + 0.24 * Math.sin(i * 2.31));
+        ctx.globalAlpha = fade * 0.28;
+        ctx.strokeStyle = pal.mid;
+        ctx.lineWidth = isFinal ? 8 : 5;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+        ctx.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
+        ctx.stroke();
+        ctx.globalAlpha = fade * 0.88;
+        ctx.strokeStyle = pal.core;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        if (i % 2 === 0) drawFourPointStar(Math.cos(a) * outer, Math.sin(a) * outer, 5 + fade * 5, pal.rune, fade, a + p * 3);
+      }
+      drawFourPointStar(0, 0, (isFinal ? 86 : 56) * (1 - p * 0.55), pal.core, fade, p * 0.8);
       ctx.restore();
     }
   }
@@ -1821,8 +2064,9 @@
       ctx.restore();
     }
 
+    drawMagicProjectiles();
+    drawImpactBursts();
     drawMonsterHpBar(mx);
-    drawSlashes();
 
     // 粒子渲染
     for (const p of particles) {
@@ -1866,6 +2110,7 @@
   }
 
   resetBattle();
+  startBattleBgm();
   initHandTracking();
   requestAnimationFrame(loop);
 })();
