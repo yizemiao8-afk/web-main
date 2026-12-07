@@ -1,0 +1,358 @@
+/* ===== 星盘战斗关卡 · 样式表 ===== */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%; height: 100%;
+  background: #050816;
+  overflow: hidden;
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", serif;
+  color: #f3ecff;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+#stage {
+  position: absolute;
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+#battle-canvas {
+  display: block;
+  image-rendering: pixelated;
+  background: #070b1e;
+}
+
+#ui {
+  position: absolute;
+  left: 0; top: 0;
+  width: 1152px; height: 648px;
+  transform-origin: left top;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.hidden { display: none !important; }
+
+/* ===== 顶部 HUD ===== */
+#hud {
+  position: absolute;
+  left: 24px; right: 24px; top: 18px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+#wick-box, #boss-box {
+  width: 260px;
+  padding: 10px 14px;
+  background: rgba(10, 12, 32, 0.72);
+  border: 1px solid rgba(255, 216, 144, 0.35);
+  border-radius: 10px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+}
+
+#boss-box {
+  border-color: rgba(196, 128, 255, 0.45);
+}
+
+.hud-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 16px;
+  letter-spacing: 1px;
+  margin-bottom: 8px;
+  color: #ffd890;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+#boss-box .hud-label {
+  color: #e4b8ff;
+}
+
+.bar-track {
+  width: 100%; height: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+#timer-fill {
+  width: 100%; height: 100%;
+  background: linear-gradient(90deg, #ff9944, #ffe08a);
+  box-shadow: 0 0 10px rgba(255, 200, 110, 0.8);
+  transition: width 0.1s linear;
+}
+#timer-fill.danger {
+  background: linear-gradient(90deg, #ff3b5c, #ff8b6b);
+}
+
+#boss-hp-segments {
+  display: flex;
+  gap: 8px;
+}
+
+.hp-seg {
+  flex: 1;
+  height: 12px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(210, 150, 255, 0.35);
+  transition: all 0.35s ease;
+}
+
+.hp-seg.active {
+  background: linear-gradient(90deg, #8e44ff, #e16bff);
+  box-shadow: 0 0 12px rgba(205, 110, 255, 0.75);
+}
+
+#stage-banner {
+  flex: 1;
+  text-align: center;
+  padding-top: 2px;
+}
+
+#stage-title {
+  font-size: 20px;
+  letter-spacing: 3px;
+  color: #ffd890;
+  text-shadow: 0 0 14px rgba(255, 200, 120, 0.6), 0 2px 4px rgba(0, 0, 0, 0.9);
+}
+
+#stage-prompt {
+  margin-top: 4px;
+  font-size: 16px;
+  color: rgba(235, 240, 255, 0.88);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+/* ===== 中央手势指令胶囊 ===== */
+#gesture-cue {
+  position: absolute;
+  left: 50%; top: 96px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 22px;
+  border-radius: 999px;
+  background: rgba(14, 18, 46, 0.82);
+  border: 1.5px solid rgba(255, 216, 144, 0.75);
+  box-shadow: 0 0 24px rgba(255, 200, 110, 0.32);
+  color: #fff3d6;
+  font-size: 21px;
+  letter-spacing: 1.5px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  animation: cuePulse 1.8s ease-in-out infinite;
+}
+
+#cue-icon { font-size: 26px; }
+
+@keyframes cuePulse {
+  0%, 100% { transform: translateX(-50%) scale(1); box-shadow: 0 0 20px rgba(255, 200, 110, 0.3); }
+  50% { transform: translateX(-50%) scale(1.03); box-shadow: 0 0 32px rgba(255, 216, 144, 0.6); }
+}
+
+/* ===== 底部操作提示 ===== */
+#controls-tip {
+  position: absolute;
+  left: 190px; right: 24px; bottom: 14px;
+  text-align: center;
+  font-size: 14px;
+  color: rgba(220, 230, 255, 0.62);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+kbd {
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 4px;
+  padding: 0 5px;
+  font-size: 12px;
+}
+
+/* ===== 摄像头小窗 ===== */
+#cam-wrap {
+  position: absolute;
+  left: 16px; top: 508px;
+  width: 160px; height: 120px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 216, 144, 0.35);
+  background: rgba(12, 14, 28, 0.8);
+}
+
+#cam-preview, #cam-overlay {
+  position: absolute;
+  inset: 0;
+  width: 160px; height: 120px;
+  object-fit: cover;
+}
+
+#cam-preview {
+  transform: scaleX(-1);
+  opacity: 0.68;
+}
+
+#gesture-status {
+  position: absolute;
+  left: 18px; top: 484px;
+  font-size: 13px;
+  color: rgba(255, 224, 160, 0.85);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* ===== 调试面板 ===== */
+#gesture-debug {
+  position: absolute;
+  left: 16px; top: 96px;
+  width: 210px;
+  padding: 10px 12px;
+  background: rgba(8, 10, 24, 0.78);
+  border: 1px solid rgba(255, 216, 144, 0.35);
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: #e6ecff;
+}
+
+/* ===== 视觉小说对话条（与主游戏风格统一）===== */
+#dialogue-ui {
+  position: absolute;
+  inset: 0;
+}
+
+#dlg-band {
+  position: absolute;
+  left: 0; right: 0; top: 58%; bottom: 0;
+  background: linear-gradient(to bottom,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(5, 8, 24, 0.62) 45%,
+    rgba(6, 8, 28, 0.92) 100%);
+}
+
+#dlg-portrait {
+  position: absolute;
+  left: 4%; bottom: 0;
+  height: 78%;
+  filter: drop-shadow(0 0 18px rgba(0, 0, 0, 0.65));
+}
+
+#dlg-name {
+  position: absolute;
+  left: 33%; top: 64%;
+  color: rgb(148, 227, 222);
+  font-size: 32px;
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.9), 2px 2px 5px rgba(0, 0, 0, 0.9);
+}
+
+#dlg-text {
+  position: absolute;
+  left: 33%; right: 8%; top: 73%;
+  color: #ffffff;
+  font-size: 25px;
+  line-height: 1.55;
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.9), 2px 2px 5px rgba(0, 0, 0, 0.9);
+}
+
+#dlg-next {
+  position: absolute;
+  left: 91%; top: 89%;
+  color: #ffd890;
+  font-size: 22px;
+  animation: blink 1.4s infinite;
+}
+
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+
+/* ===== 结算浮层 ===== */
+#result-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 10, 28, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.result-card {
+  width: 480px;
+  padding: 34px 36px;
+  text-align: center;
+  background: rgba(10, 16, 44, 0.94);
+  border: 2px solid #ffd890;
+  border-radius: 14px;
+  box-shadow: 0 0 42px rgba(255, 200, 110, 0.28);
+}
+
+.result-card h1 {
+  font-size: 36px;
+  letter-spacing: 6px;
+  color: #ffd890;
+  margin-bottom: 12px;
+}
+
+.result-card p {
+  font-size: 19px;
+  color: #dfe8ff;
+  margin-bottom: 26px;
+}
+
+#result-btn {
+  padding: 12px 28px;
+  font-size: 20px;
+  font-family: inherit;
+  letter-spacing: 2px;
+  color: #161028;
+  background: linear-gradient(135deg, #ffe39c, #ffbc66);
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  box-shadow: 0 0 20px rgba(255, 205, 115, 0.55);
+}
+
+#result-btn:hover { filter: brightness(1.08); }
+
+/* ===== ESC 教程弹窗 ===== */
+#tutorial {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 12, 36, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.tut-card {
+  max-width: 640px;
+  padding: 28px 34px;
+  background: rgba(8, 18, 48, 0.96);
+  border: 2px solid #f6c86b;
+  border-radius: 12px;
+  text-align: center;
+}
+
+.tut-card h2 {
+  font-size: 28px;
+  letter-spacing: 3px;
+  color: #ffd890;
+  font-weight: normal;
+}
+
+.tut-sub { margin: 8px 0 18px; opacity: 0.82; font-size: 16px; }
+
+.tut-card ul {
+  list-style: none;
+  text-align: left;
+  line-height: 2;
+  font-size: 16px;
+  margin-bottom: 18px;
+}
+
+.tut-back { color: #ffd890; letter-spacing: 1px; }

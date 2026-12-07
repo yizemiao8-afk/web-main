@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>星盘决战 · 灯芯镇最后的灯</title>
+  <link rel="stylesheet" href="battle.css">
+</head>
+<body>
+  <div id="stage">
+    <canvas id="battle-canvas" width="1152" height="648"></canvas>
+
+    <!-- 与主游戏完全一致的 1152×648 缩放 UI 层 -->
+    <div id="ui">
+
+      <!-- 顶部 HUD：灯芯余燃 60s + 阶段提示 + 怪物血条 -->
+      <div id="hud">
+        <div id="wick-box">
+          <div class="hud-label">灯芯余燃 <span id="timer-text">60.0s</span></div>
+          <div class="bar-track"><div id="timer-fill"></div></div>
+        </div>
+
+        <div id="stage-banner">
+          <div id="stage-title">星盘共鸣 · 幽林之战</div>
+          <div id="stage-prompt">准备迎战……</div>
+        </div>
+
+        <div id="boss-box">
+          <div class="hud-label"><span id="boss-name">噬灯暗影</span> <span id="boss-hp-text">3 / 3</span></div>
+          <div id="boss-hp-segments">
+            <span class="hp-seg active"></span>
+            <span class="hp-seg active"></span>
+            <span class="hp-seg active"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 中央手势动作大提示胶囊 -->
+      <div id="gesture-cue" class="hidden">
+        <span id="cue-icon">🖐</span>
+        <span id="cue-text">张开手掌召唤星盘</span>
+      </div>
+
+      <!-- 底部简短操作说明（几秒后变淡，不遮挡视野） -->
+      <div id="controls-tip">
+        手势：🖐 张开 · 🌀 拧转星盘 · ☝️ 食指引星 · 🤏 捏合释放 ｜ 键鼠兜底：Space / ←→ / 鼠标 / J ｜ <kbd>ESC</kbd> 教程 · <kbd>V</kbd> 调试
+      </div>
+
+      <!-- 摄像头镜像小窗 + 骨架叠加（按 C 隐藏） -->
+      <div id="cam-wrap">
+        <video id="cam-preview" autoplay muted playsinline></video>
+        <canvas id="cam-overlay" width="160" height="120"></canvas>
+      </div>
+      <div id="gesture-status">正在启动手势识别…</div>
+
+      <!-- 手势调试面板（按 V 开关） -->
+      <div id="gesture-debug" class="hidden">
+        <div id="gd-gesture">手势：—</div>
+        <div id="gd-tilt">倾角：0°</div>
+        <div id="gd-pinch">捏合比：—</div>
+        <div id="gd-state">阶段：intro</div>
+        <div id="gd-fps">识别：— fps</div>
+      </div>
+
+      <!-- 视觉小说式独白/胜利对话（复刻 lamp_balloon 风格） -->
+      <div id="dialogue-ui" class="hidden">
+        <div id="dlg-band"></div>
+        <img id="dlg-portrait" src="../assets/portrait/jin.webp" alt="烬" onerror="this.style.display='none'">
+        <div id="dlg-name">烬</div>
+        <div id="dlg-text"></div>
+        <div id="dlg-next">🖐 ▼</div>
+      </div>
+
+      <!-- 胜利 / 超时结算浮层 -->
+      <div id="result-overlay" class="hidden">
+        <div class="result-card">
+          <h1 id="result-title">暗影溃散</h1>
+          <p id="result-sub">用时 00.0 秒 · 灯火得以延续</p>
+          <button id="result-btn">🖐 张开手掌 / 点击继续</button>
+        </div>
+      </div>
+
+      <!-- ESC 教程弹窗 -->
+      <div id="tutorial" class="hidden">
+        <div class="tut-card">
+          <h2>星盘战斗 · 手势说明</h2>
+          <p class="tut-sub">在一分钟内完成三段星盘仪式，驱动灯火消灭暗影</p>
+          <ul>
+            <li><b>第一式</b>：🖐 张开手掌召唤星盘 → 🌀 拧动手掌对齐顶部金印 → 🤏 捏合释放星斩</li>
+            <li><b>第二式</b>：☝️ 食指移动引导星，依次点亮 3 颗星节点 → 🤏 捏合击碎暗影盾</li>
+            <li><b>终　式</b>：🌀 拧动手掌对齐终焉星环 → 🤏 捏合蓄力满格 → 🖐 张开手掌释放终结技</li>
+            <li><b>无摄像头兜底</b>：<kbd>Space</kbd> 张开手掌 · <kbd>A</kbd>/<kbd>D</kbd> 或 <kbd>←</kbd>/<kbd>→</kbd> 旋转星盘 · 鼠标移动=食指引星 · <kbd>J</kbd>/<kbd>E</kbd>/长按点击=捏合</li>
+          </ul>
+          <p class="tut-back">按 <kbd>ESC</kbd> 或点击此处返回战斗</p>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="spriteConfig.js"></script>
+  <script src="battle.js"></script>
+</body>
+</html>

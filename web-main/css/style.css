@@ -1,0 +1,264 @@
+/* ===== 灯芯镇最后的灯 · Web Demo ===== */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%; height: 100%;
+  background: #000;
+  overflow: hidden;
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;              /* 触屏只驱动画布，不触发滚动/缩放 */
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#stage {
+  position: absolute;
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+#game {
+  display: block;
+  image-rendering: pixelated;   /* 像素风：最近邻放大 */
+  background: #000;
+}
+
+#ui {
+  position: absolute;
+  left: 0; top: 0;
+  width: 1152px; height: 648px;
+  transform-origin: left top;
+  overflow: hidden;
+  pointer-events: none;         /* 默认不挡画布，按钮单独打开 */
+}
+
+.layer { position: absolute; inset: 0; }
+.hidden { display: none !important; }
+
+/* ===== 开始菜单：单行闪烁手势提示（唯一入口） ===== */
+#menu-start-hint {
+  position: absolute;
+  left: 640px; top: 352px;
+  width: 440px;
+  text-align: center;
+  color: #ffd890;
+  font-size: 26px;
+  letter-spacing: 2px;
+  text-shadow: 0 0 14px rgba(255, 200, 120, .65);
+  animation: blink 2s infinite;
+}
+
+/* ===== 开场 CG 字幕 ===== */
+#cg-subtitle {
+  position: absolute;
+  left: 152px; right: 152px; bottom: 80px; height: 100px;
+  color: rgba(230, 230, 217, 1);
+  font-size: 32px;
+  line-height: 1.5;
+  text-align: center;
+  text-shadow: 2px 2px 3px rgba(0,0,0,.8);
+  display: flex; align-items: center; justify-content: center;
+  transition: opacity .4s;
+}
+#cg-hint {
+  position: absolute;
+  left: 452px; width: 200px; bottom: 30px; height: 30px;
+  color: rgba(178, 178, 178, 1);
+  font-size: 20px;
+  text-align: center;
+  animation: blink 2s infinite;
+}
+#cg-hint.gold { color: #ffd700; }
+@keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: .3; } }
+
+/* ===== 点灯对话（lamp_balloon 复刻） ===== */
+#dlg-band {
+  position: absolute;
+  left: 0; right: 0; top: 58%; bottom: 0;
+  background: linear-gradient(to bottom,
+    rgba(0,0,0,0) 0%,
+    rgba(0.01,0.01,0.04,0.55) 45%,
+    rgba(0.015,0.015,0.06,0.9) 100%);
+}
+#dlg-portrait {
+  position: absolute;
+  left: 4%; bottom: 0;
+  height: 82%;
+  filter: drop-shadow(0 0 18px rgba(0,0,0,.6));
+}
+#dlg-name {
+  position: absolute;
+  top: calc(58% + 5.5%);
+  color: rgb(148, 227, 222);
+  font-size: 34px;
+  text-shadow: 0 0 5px rgba(0,0,0,.85), 2px 2px 5px rgba(0,0,0,.85);
+}
+#dlg-text {
+  position: absolute;
+  top: calc(58% + 5.5% + 56px);
+  color: #fff;
+  font-size: 26px;
+  line-height: 1.6;
+  text-shadow: 0 0 5px rgba(0,0,0,.85), 2px 2px 5px rgba(0,0,0,.85);
+  white-space: pre-wrap;
+}
+#dlg-next {
+  position: absolute;
+  left: 94%; top: 90%;
+  color: rgba(255,255,255,.8);
+  font-size: 22px;
+  animation: dlgblink 1.4s infinite;
+}
+@keyframes dlgblink { 0%,100% { opacity: .9; } 50% { opacity: .15; } }
+
+/* ===== 触屏控件（虚拟坐标系内，随 #ui 缩放） ===== */
+#btn-light {
+  position: absolute;
+  left: 1010px; top: 508px;
+  width: 110px; height: 110px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 200, 110, .9);
+  background: rgba(40, 26, 8, .55);
+  color: #ffd890;
+  font-size: 26px;
+  font-family: inherit;
+  letter-spacing: 4px;
+  text-indent: 4px;
+  pointer-events: auto;
+  cursor: pointer;
+  box-shadow: 0 0 24px rgba(255, 190, 90, .35), inset 0 0 18px rgba(255, 190, 90, .25);
+}
+#btn-light:active { background: rgba(90, 60, 18, .7); }
+
+#touch-hint {
+  position: absolute;
+  left: 0; right: 0; bottom: 18px;
+  text-align: center;
+  color: rgba(255, 255, 255, .65);
+  font-size: 18px;
+  line-height: 1.7;
+  letter-spacing: 1px;
+  text-shadow: 0 1px 3px rgba(0,0,0,.8);
+  transition: opacity 1.2s;
+  pointer-events: none;
+}
+
+/* ===== 摄像头手势控制：小窗预览 + 状态提示 ===== */
+#cam-preview {
+  position: absolute;
+  left: 16px; top: 508px;
+  width: 160px; height: 120px;
+  transform: scaleX(-1);          /* 镜像显示，与体感方向一致 */
+  opacity: .55;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #101018;
+  pointer-events: none;
+}
+#gesture-status {
+  position: absolute;
+  left: 18px; top: 486px;
+  color: rgba(255, 255, 255, .6);
+  font-size: 14px;
+  letter-spacing: 1px;
+  text-shadow: 0 1px 3px rgba(0,0,0,.8);
+  transition: opacity .8s;
+  pointer-events: auto;   /* 失败时可点击重试 */
+  cursor: pointer;
+}
+
+/* ===== 手势调试面板（按 V 开关） ===== */
+#gesture-debug {
+  position: absolute;
+  left: 16px; top: 16px;
+  width: 240px;
+  padding: 10px 12px;
+  background: rgba(8, 8, 16, .72);
+  border: 1px solid rgba(255, 216, 144, .35);
+  border-radius: 8px;
+  color: rgba(255, 255, 255, .85);
+  font-size: 14px;
+  line-height: 1.9;
+  text-shadow: 0 1px 2px rgba(0,0,0,.8);
+  pointer-events: none;
+}
+#gd-bar {
+  position: relative;
+  width: 200px; height: 14px;
+  margin: 2px 0;
+  background: rgba(255, 255, 255, .10);
+  border-radius: 7px;
+  overflow: hidden;
+}
+#gd-bar::before { content: "←"; position: absolute; left: 5px; top: 0; line-height: 14px; color: rgba(255,255,255,.5); font-size: 12px; }
+#gd-bar::after  { content: "→"; position: absolute; right: 5px; top: 0; line-height: 14px; color: rgba(255,255,255,.5); font-size: 12px; }
+#gd-dead { /* 中间死区：手掌在此不移动 */
+  position: absolute;
+  left: 42%; width: 16%;
+  top: 0; bottom: 0;
+  background: rgba(120, 220, 140, .28);
+}
+#gd-dot {
+  position: absolute;
+  top: 1px;
+  width: 12px; height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  background: #ffd890;
+  box-shadow: 0 0 8px rgba(255, 216, 144, .9);
+}
+
+/* ===== 竖屏提示：仅触屏设备竖屏时显示 ===== */
+#rotate-hint {
+  display: none;
+  position: fixed;
+  left: 0; right: 0; top: 14px;
+  text-align: center;
+  color: rgba(255, 220, 150, .85);
+  font-size: 15px;
+  letter-spacing: 2px;
+  text-shadow: 0 1px 3px rgba(0,0,0,.8);
+  pointer-events: none;
+  z-index: 60;
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  #rotate-hint { display: block; }
+}
+
+/* ===== 手势解密小游戏覆盖层 ===== */
+#puzzle-frame {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  border: 0;
+  z-index: 50;
+  background: #05122e;
+}
+
+/* ===== 第二场景：手势战斗关卡与转场淡入淡出 ===== */
+#battle-frame {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  border: 0;
+  z-index: 55;
+  background: #050816;
+}
+
+#scene-fade {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.42s ease;
+  z-index: 70;
+}
+#scene-fade.show {
+  opacity: 1;
+  pointer-events: auto;
+}

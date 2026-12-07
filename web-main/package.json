@@ -1,0 +1,11 @@
+{
+  "name": "last-light-wick-town",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node dev-server.js",
+    "start": "node dev-server.js",
+    "check": "node --check js/game.js && node --check js/battleBridge.js && node --check puzzle/sketch.js && node --check battle/battle.js && node --check dev-server.js"
+  }
+}
