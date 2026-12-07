@@ -44,6 +44,12 @@ let video;                 // 摄像头画面（p5 capture）
 let recognizer = null;     // MediaPipe 手势识别模型
 let hands = [];            // 每帧看到的所有手：{gesture, score, points(21 点画布坐标, 已镜像), side}
 let lastVideoTime = -1;
+let lastHandInferenceAt = 0;
+// recognizeForVideo 是同步调用；限制识别频率，避免星盘展开时阻塞每一帧渲染。
+// 顺畅时最高 15 次/秒；识别耗时升高时最低降到 10 次/秒，优先保证画面流畅。
+const MIN_HAND_INFERENCE_INTERVAL = 1000 / 15;
+const MAX_HAND_INFERENCE_INTERVAL = 1000 / 10;
+let handInferenceInterval = MIN_HAND_INFERENCE_INTERVAL;
 let started = false;
 let showCamera = false;
 
@@ -75,7 +81,7 @@ async function loadGestureRecognizer() {
   setStatus("⚠️ 手势模型加载失败：请确认通过本地服务器（localhost）打开游戏，而不是直接双击 html");
 }
 
-// 每一帧调用一次：向 MediaPipe 要最新的手势和关键点
+// 每帧检查摄像头，采样之间复用最新手部关键点，画面仍按浏览器刷新率绘制。
 let cameraOk = null;
 function updateHands() {
   if (!recognizer || !video) return;
@@ -89,9 +95,16 @@ function updateHands() {
   if (!ok) return;
 
   if (video.elt.currentTime === lastVideoTime) return;
+  const now = performance.now();
+  if (now - lastHandInferenceAt < handInferenceInterval) return;
+  lastHandInferenceAt = now;
   lastVideoTime = video.elt.currentTime;
 
-  const result = recognizer.recognizeForVideo(video.elt, performance.now());
+  const result = recognizer.recognizeForVideo(video.elt, now);
+  // 让识别最多占约 1/4 的帧时间，并平滑调整，避免频率突然跳变。
+  const inferenceCost = performance.now() - now;
+  const targetInterval = constrain(inferenceCost * 4, MIN_HAND_INFERENCE_INTERVAL, MAX_HAND_INFERENCE_INTERVAL);
+  handInferenceInterval = lerp(handInferenceInterval, targetInterval, 0.35);
   const sides = result.handedness || result.handednesses || [];
   hands = result.landmarks.map((lm, i) => {
     const best = (result.gestures[i] && result.gestures[i][0]) || { categoryName: "None", score: 0 };
@@ -202,6 +215,9 @@ function preload() {
 }
 
 function setup() {
+  // 高 DPI 屏幕上限制像素密度，避免同一套画面被放大到 3～4 倍像素绘制。
+  // 不改变任何图片素材、粒子数量或视觉效果。
+  pixelDensity(Math.min(window.devicePixelRatio || 1, 1.5));
   createCanvas(windowWidth, windowHeight);
   magicCircle = { x: width / 2, y: height / 2, R: min(width, height) * 0.32, rot: 0, open: false };
   current = floor(random(12)); // 每局随机一个星座，只解这一关
